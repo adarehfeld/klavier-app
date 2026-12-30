@@ -3,7 +3,8 @@
 GET  /bereit  prüft Adresse und Schlüssel
 POST /seite   Bild (PNG oder JPEG) im Rumpf, Antwort als JSON
 
-Jede Anfrage braucht den Kopf „Authorization: Bearer <Schlüssel>“. Bilder werden
+Jede Anfrage braucht den Kopf „X-Schluessel“. „Authorization“ geht nicht: Cloud Run
+prüft diesen Kopf selbst und weist fremde Schlüssel ab. Bilder werden
 nie dauerhaft gespeichert und nie protokolliert.
 """
 
@@ -83,7 +84,7 @@ class Anfrage(BaseHTTPRequestHandler):
         herkunft = self.headers.get("Origin", "")
         if herkunft in HERKUNFT:
             self.send_header("Access-Control-Allow-Origin", herkunft)
-            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.send_header("Access-Control-Allow-Headers", "X-Schluessel, Content-Type")
             self.send_header("Access-Control-Allow-Methods", "GET, POST")
             self.send_header("Access-Control-Max-Age", "3600")
         self.send_header("Vary", "Origin")
@@ -95,8 +96,7 @@ class Anfrage(BaseHTTPRequestHandler):
 
     def _bearbeite(self, pfad: str, aufgabe) -> None:  # noqa: ANN001
         try:
-            erwartet = f"Bearer {SCHLUESSEL}".encode()
-            if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), erwartet):
+            if not hmac.compare_digest(self.headers.get("X-Schluessel", "").encode(), SCHLUESSEL.encode()):
                 raise Ablehnung(401, "Schlüssel falsch")
             if self.path != pfad:
                 raise Ablehnung(404, "Unbekannt")

@@ -59,5 +59,6 @@ g run deploy $DIENST --image="$BILD" --region=$REGION --service-account="$KENNUN
 
 echo "6/6 Prüfen"
 g run services describe $DIENST --region=$REGION --format='value(status.url)' > $PRIVAT/adresse.txt
-curl -fsS -H "Authorization: Bearer $(cat $PRIVAT/schluessel.txt)" "$(cat $PRIVAT/adresse.txt)/bereit" && echo
+curl -fsS -H "X-Schluessel: $(cat $PRIVAT/schluessel.txt)" "$(cat $PRIVAT/adresse.txt)/bereit"
+echo
 echo "Fertig. Adresse und Schlüssel liegen in privat/."
