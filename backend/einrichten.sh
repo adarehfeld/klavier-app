@@ -14,14 +14,16 @@ umask 077
 # Projektname merken, damit ein zweiter Lauf dasselbe Projekt nimmt
 [ -f $PRIVAT/google-projekt.txt ] || echo "klavier-noten-$(openssl rand -hex 3)" > $PRIVAT/google-projekt.txt
 PROJEKT=$(cat $PRIVAT/google-projekt.txt)
+# Die Abrechnung hat ein Anfragelimit, das alle gcloud-Nutzer teilen
+wiederhole() { for pause in 20 40 60 0; do "$@" && return; [ $pause = 0 ] || sleep $pause; done; return 1; }
 g() { gcloud --quiet --project="$PROJEKT" "$@"; }
 
-KONTO=${RECHNUNGSKONTO:-$(gcloud billing accounts list --filter=open=true --format='value(name.basename())')}
+KONTO=${RECHNUNGSKONTO:-$(wiederhole gcloud billing accounts list --filter=open=true --format='value(name.basename())')}
 [ "$(echo "$KONTO" | grep -c .)" = 1 ] || { echo "Genau ein offenes Rechnungskonto nötig, gefunden: ${KONTO:-keins}"; exit 1; }
 
 echo "1/6 Projekt $PROJEKT"
 gcloud projects describe "$PROJEKT" >/dev/null 2>&1 || gcloud projects create "$PROJEKT" --name="Klavier Noten"
-gcloud billing projects link "$PROJEKT" --billing-account="$KONTO" >/dev/null
+wiederhole gcloud billing projects link "$PROJEKT" --billing-account="$KONTO" >/dev/null
 
 echo "2/6 Google-Dienste einschalten"
 g services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
@@ -29,7 +31,7 @@ g services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.
 
 echo "3/6 Kostenwarnung ab 1"
 NUMMER=$(gcloud projects describe "$PROJEKT" --format='value(projectNumber)')
-if [ -z "$(g billing budgets list --billing-account="$KONTO" --filter='displayName="Klavier 1"' --format='value(name)')" ]; then
+if [ -z "$(wiederhole g billing budgets list --billing-account="$KONTO" --filter='displayName="Klavier 1"' --format='value(name)')" ]; then
   g billing budgets create --billing-account="$KONTO" --display-name="Klavier 1" --budget-amount=1 \
     --filter-projects="projects/$NUMMER" --threshold-rule=percent=0.5 --threshold-rule=percent=1.0 >/dev/null
 fi
