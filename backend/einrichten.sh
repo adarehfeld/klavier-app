@@ -59,6 +59,7 @@ g run deploy $DIENST --image="$BILD" --region=$REGION --service-account="$KENNUN
 
 echo "6/6 Prüfen"
 g run services describe $DIENST --region=$REGION --format='value(status.url)' > $PRIVAT/adresse.txt
+printf '{"adresse":"%s","schluessel":"%s"}' "$(cat $PRIVAT/adresse.txt)" "$(cat $PRIVAT/schluessel.txt)" > $PRIVAT/klavier-zugang.json
 curl -fsS -H "X-Schluessel: $(cat $PRIVAT/schluessel.txt)" "$(cat $PRIVAT/adresse.txt)/bereit"
 echo
-echo "Fertig. Adresse und Schlüssel liegen in privat/."
+echo "Fertig. Zugang für das iPad: privat/klavier-zugang.json"

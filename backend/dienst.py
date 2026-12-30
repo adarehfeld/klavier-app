@@ -2,6 +2,7 @@
 
 GET  /bereit  prüft Adresse und Schlüssel
 POST /seite   Bild (PNG oder JPEG) im Rumpf, Antwort als JSON
+POST /bericht Ergebnis des Techniktests, landet im Protokoll
 
 Jede Anfrage braucht den Kopf „X-Schluessel“. „Authorization“ geht nicht: Cloud Run
 prüft diesen Kopf selbst und weist fremde Schlüssel ab. Bilder werden
@@ -22,6 +23,7 @@ import numpy as np
 from PIL import Image
 
 MAX_BYTES = 12 * 1024 * 1024
+MAX_BERICHT = 60_000
 MAX_PUNKTE = 40_000_000
 SCHLUESSEL = os.environ.get("SCHLUESSEL", "").strip()
 HERKUNFT = {h for h in os.environ.get("HERKUNFT", "").split(",") if h}
@@ -94,13 +96,13 @@ class Anfrage(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(daten)
 
-    def _bearbeite(self, pfad: str, aufgabe) -> None:  # noqa: ANN001
+    def _bearbeite(self, aufgaben: dict) -> None:
         try:
             if not hmac.compare_digest(self.headers.get("X-Schluessel", "").encode(), SCHLUESSEL.encode()):
                 raise Ablehnung(401, "Schlüssel falsch")
-            if self.path != pfad:
+            if self.path not in aufgaben:
                 raise Ablehnung(404, "Unbekannt")
-            self._antworte(200, aufgabe())
+            self._antworte(200, aufgaben[self.path]())
         except Ablehnung as a:
             self.close_connection = True
             self._antworte(a.code, {"fehler": str(a)})
@@ -113,22 +115,33 @@ class Anfrage(BaseHTTPRequestHandler):
         self._antworte(204)
 
     def do_GET(self) -> None:
-        self._bearbeite("/bereit", lambda: {"bereit": True})
+        self._bearbeite({"/bereit": lambda: {"bereit": True}})
 
     def do_POST(self) -> None:
-        self._bearbeite("/seite", self._seite)
+        self._bearbeite({"/seite": self._seite, "/bericht": self._bericht})
 
-    def _seite(self) -> dict:
+    def _rumpf(self, grenze: int) -> bytes:
         try:
             laenge = int(self.headers.get("Content-Length", ""))
         except ValueError:
             raise Ablehnung(411, "Länge fehlt") from None
-        if not 0 < laenge <= MAX_BYTES:
-            raise Ablehnung(413, "Bild zu groß")
+        if not 0 < laenge <= grenze:
+            raise Ablehnung(413, "Zu groß")
+        return self.rfile.read(laenge)
+
+    def _seite(self) -> dict:
         start = time.time()
-        ergebnis = wandle_um(self.rfile.read(laenge))
+        ergebnis = wandle_um(self._rumpf(MAX_BYTES))
         print(f"Seite umgewandelt: {len(ergebnis['takte'])} Takte, {time.time() - start:.0f} s", flush=True)
         return ergebnis
+
+    def _bericht(self) -> dict:
+        try:
+            inhalt = json.loads(self._rumpf(MAX_BERICHT))
+        except ValueError as fehler:
+            raise Ablehnung(400, "Kein lesbarer Bericht") from fehler
+        print("BERICHT", json.dumps(inhalt, ensure_ascii=False), flush=True)
+        return {"angekommen": True}
 
     def log_message(self, *args: object) -> None:
         pass
