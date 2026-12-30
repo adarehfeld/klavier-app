@@ -1,0 +1,18 @@
+# Persönliches und urheberrechtlich Geschütztes: nie veröffentlichen
+privat/
+AUFTRAG.md
+CLAUDE.md
+Klavier-App-Prompt.md
+*.pdf
+*.mxl
+*.musicxml
+!beispiele/*.musicxml
+.env*
+*.key
+
+# Technisches
+.DS_Store
+.venv/
+__pycache__/
+node_modules/
+dist/
