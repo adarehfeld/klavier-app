@@ -16,7 +16,8 @@ import numpy as np
 from .fingersatz import berichtige_verzierungen, lade, trage_ein, trage_fermaten_ein
 from .notenorte import ordne_zu
 from .pruefung import pruefe
-from .zeichen import ZiffernLeser, entferne, finde_zeichen
+from .takte import TaktKasten, finde_takte
+from .zeichen import ZiffernLeser, entferne, finde_zeichen, tinte
 
 HOMR_LINIENABSTAND = 14.5  # so groß sind die Noten bei 200 dpi
 
@@ -29,6 +30,7 @@ class Ergebnis:
     ziffern: int
     offen: int
     fermaten: int
+    takte: list[TaktKasten]
 
 
 def erkenne(grau: np.ndarray, leser: ZiffernLeser, ziffern_entfernen: bool = True) -> Ergebnis:
@@ -58,6 +60,9 @@ def erkenne(grau: np.ndarray, leser: ZiffernLeser, ziffern_entfernen: bool = Tru
             baum = lade(homr.process_image(pfad, config, XmlGeneratorArguments()))
         finally:
             homr.detect_single_staffs = original
+    # Kein „Piano“ vor den Noten
+    for name in [*baum.iter("part-name"), *baum.iter("instrument-name")]:
+        name.text = ""
     faktor = 1 / verkleinern
     seite = gefunden[0]
     koepfe = [seite.to_input_image(n.center) for n in seite.notes]
@@ -66,7 +71,21 @@ def erkenne(grau: np.ndarray, leser: ZiffernLeser, ziffern_entfernen: bool = Tru
     berichtige_verzierungen(baum, systeme, zacken, zuordnung.orte)
     offen = trage_ein(zuordnung.orte, systeme, ziffern)
     trage_fermaten_ein(baum, systeme, fermaten, zuordnung.orte)
-    return Ergebnis(baum, pruefe(baum), zuordnung, sum(len(z.finger) for z in ziffern), len(offen), len(fermaten))
+    takte = finde_takte(tinte(grau), systeme, zuordnung.orte)
+    hinweise = pruefe(baum)
+    for nr, zahl in zuordnung.ohne_kopf.items():
+        hinweise.setdefault(nr, []).append(f"{zahl} Noten passen nicht zum Bild")
+    for z in offen:
+        nr = _takt_bei(takte, z.system // 2, z.x)
+        hinweise.setdefault(nr, []).append("Fingersatz ohne Note")
+    for system, x in zuordnung.koepfe_uebrig:
+        hinweise.setdefault(_takt_bei(takte, system // 2, x), []).append("Note im Bild fehlt")
+    return Ergebnis(baum, hinweise, zuordnung, sum(len(z.finger) for z in ziffern), len(offen), len(fermaten), takte)
+
+
+def _takt_bei(takte: list[TaktKasten], zeile: int, x: float) -> int:
+    in_zeile = [t for t in takte if t.zeile == zeile] or takte
+    return min(in_zeile, key=lambda t: abs(t.x + t.breite / 2 - x)).takt
 
 
 def _config(klasse: type) -> dict:
@@ -82,4 +101,4 @@ if __name__ == "__main__":
     bild = cv2.imread(sys.argv[1], cv2.IMREAD_GRAYSCALE)
     e = erkenne(bild, ZiffernLeser(), "--mit-ziffern" not in sys.argv)
     e.baum.write(sys.argv[2], encoding="utf-8", xml_declaration=True)
-    print(f"FERTIG {sys.argv[2]} {time.time() - start:.0f}s Ziffern={e.ziffern} offen={e.offen} Fermaten={e.fermaten} Hinweise={e.hinweise} ohneKopf={e.zuordnung.ohne_kopf} uebrig={[(s, round(x / 2)) for s, x in e.zuordnung.koepfe_uebrig]}")
+    print(f"FERTIG {sys.argv[2]} {time.time() - start:.0f}s Ziffern={e.ziffern} offen={e.offen} Fermaten={e.fermaten} Hinweise={e.hinweise} Takte={len(e.takte)} ohneKopf={e.zuordnung.ohne_kopf} uebrig={[(s, round(x / 2)) for s, x in e.zuordnung.koepfe_uebrig]}")

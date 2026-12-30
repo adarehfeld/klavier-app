@@ -34,3 +34,7 @@ Drei Stücke der Henle-Stufe 1, 5 Seiten, 80 Takte, jede Zeile neben das Origina
 Falsch: BWV Anh. 114 Takt 25 (zweistimmige linke Hand), BWV Anh. 115 Takt 11 (eingeklammerter Punkt doppelt gelesen). Beide meldet `pruefung.py`. Außerdem fehlen zwei Warnvorzeichen (Anh. 114 Takt 24, Anh. 115 Takt 30), der Ton stimmt trotzdem.
 
 Noch nicht getestet: andere Taktarten, Triolen, Dynamik, Pedal, Klammer 1 und 2, sehr dichte Seiten.
+
+## Dienst
+
+`dienst.py` nimmt Seitenbilder über HTTPS an. `einrichten.sh` richtet ihn bei Google Cloud Run ein (Projekt, Kostenwarnung, Schlüssel, höchstens eine Instanz) und aktualisiert ihn später auch.

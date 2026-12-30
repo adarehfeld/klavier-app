@@ -5,12 +5,15 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from erkennung.fingersatz import berichtige_verzierungen, trage_ein, trage_fermaten_ein
-from erkennung.notenorte import ordne_zu
+from erkennung.notenorte import NotenOrt, ordne_zu
 from erkennung.pruefung import pruefe
 from erkennung.zeichen import Fermate, Notensystem, Zickzack, Ziffern
+from erkennung.takte import finde_takte
 
 SYSTEME = [Notensystem(0, 1000, 100, 140, 10), Notensystem(0, 1000, 300, 340, 10)]
 
@@ -80,6 +83,17 @@ class Zuordnen(unittest.TestCase):
         self.assertIsNone(n[0].find("notations/articulations"))
         self.assertIsNotNone(n[1].find("notations/ornaments/inverted-mordent"))
         self.assertIsNotNone(n[2].find("notations/ornaments/trill-mark"))
+
+
+class Taktlage(unittest.TestCase):
+    def test_kaesten_zwischen_den_strichen(self) -> None:
+        bild = np.zeros((400, 1000), np.uint8)
+        for x in (0, 500, 990, 998):  # Doppelstrich am Ende
+            bild[100:341, x : x + 2] = 1
+        bild[90:200, 250:252] = 1  # Notenhals, kein Taktstrich
+        orte = [NotenOrt(None, 200, 120, 0, 1), NotenOrt(None, 450, 320, 1, 1), NotenOrt(None, 700, 120, 0, 2)]
+        takte = finde_takte(bild, SYSTEME, orte)
+        self.assertEqual([(t.takt, round(t.x, -1), round(t.breite, -1)) for t in takte], [(1, 0, 500), (2, 500, 490)])
 
 
 class Taktlaenge(unittest.TestCase):
