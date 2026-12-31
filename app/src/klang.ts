@@ -1,4 +1,4 @@
-/** Klang aus dem iPad: Metronom und Ersatz, falls das Piano keine Töne annimmt. */
+/** Klang aus dem iPad: Ersatz, falls das Piano keine Töne annimmt. */
 
 let ton: AudioContext | undefined
 

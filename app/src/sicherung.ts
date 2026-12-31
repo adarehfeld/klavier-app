@@ -5,7 +5,7 @@ import { ladeStuecke } from './stuecke'
 
 const KENNUNG = 'klavier-app-sicherung'
 /** Zugang ist geheim, der Rest stammt vom Techniktest */
-const NICHT = new Set(['zugang', 'bericht', 'besuche', 'block', 'kennung', 'beispiel', 'letzteSicherung', 'nutzung'])
+const NICHT = new Set(['zugang', 'bericht', 'besuche', 'block', 'kennung', 'beispiel', 'letzteSicherung', 'nutzung', 'metronom'])
 
 const alsText = (b: ArrayBuffer): string => {
   const bytes = new Uint8Array(b)

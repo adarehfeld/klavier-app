@@ -32,6 +32,9 @@ export const pianoHinweis = (): string => (pianoDa() || laeuft ? '' : hinweis ||
 export const beiVerbindung = (f: () => void) => { zustand.add(f); return () => { zustand.delete(f) } }
 export const hoere = (f: (e: Ereignis) => void) => { hoerer.add(f); return () => { hoerer.delete(f) } }
 
+export const klingtAmPiano = (): boolean => !!piano?.ausgaenge.length
+export const sende = (daten: number[], zeit?: number): void => piano?.sende(daten, zeit)
+
 /** Spielt einen Ton vor, am Piano oder ersatzweise am iPad. */
 export function spieleVor(hoehe: number, dauer: number, staerke = 45, zeit = performance.now()): void {
   if (piano?.ausgaenge.length) piano.spiele(hoehe, staerke, zeit, dauer)
