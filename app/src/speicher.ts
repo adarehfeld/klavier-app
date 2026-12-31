@@ -19,22 +19,33 @@ function oeffne(): Promise<IDBDatabase> {
   return offen
 }
 
-export async function lies<T>(schluessel: string): Promise<T | undefined> {
-  const db = await oeffne()
-  return new Promise((ja, nein) => {
-    const a = db.transaction(FACH).objectStore(FACH).get(schluessel)
-    a.onsuccess = () => ja(a.result as T | undefined)
-    a.onerror = () => nein(a.error)
-  })
+async function handle<T>(art: IDBTransactionMode, tun: (fach: IDBObjectStore) => IDBRequest<T> | void): Promise<T> {
+  const versuch = async () => {
+    const db = await oeffne()
+    return new Promise<T>((ja, nein) => {
+      const t = db.transaction(FACH, art, { durability: art === 'readwrite' ? 'strict' : 'default' })
+      const anfrage = tun(t.objectStore(FACH))
+      t.oncomplete = () => ja(anfrage?.result as T)
+      t.onerror = () => nein(t.error)
+      t.onabort = () => nein(t.error ?? new Error('Speichern abgebrochen'))
+    })
+  }
+  try { return await versuch() } catch (f) {
+    // Nach dem Aufwachen ist die Verbindung manchmal schon zu. Dann einmal neu öffnen.
+    if (!(f instanceof DOMException && f.name === 'InvalidStateError')) throw f
+    offen = undefined
+    return versuch()
+  }
 }
 
-export async function schreibe(schluessel: string, wert: unknown): Promise<void> {
-  const db = await oeffne()
-  return new Promise((ja, nein) => {
-    const t = db.transaction(FACH, 'readwrite', { durability: 'strict' })
-    t.objectStore(FACH).put(wert, schluessel)
-    t.oncomplete = () => ja()
-    t.onerror = () => nein(t.error)
-    t.onabort = () => nein(t.error)
+export const lies = <T>(schluessel: string) => handle<T | undefined>('readonly', (f) => f.get(schluessel))
+export const alleSchluessel = () => handle<IDBValidKey[]>('readonly', (f) => f.getAllKeys())
+export const schreibe = (schluessel: string, wert: unknown) => aendereAlles({ [schluessel]: wert })
+
+/** Schreibt und löscht alles zusammen oder gar nichts. */
+export async function aendereAlles(neu: Record<string, unknown>, weg: string[] = []): Promise<void> {
+  await handle('readwrite', (f) => {
+    for (const s of weg) f.delete(s)
+    for (const [s, w] of Object.entries(neu)) f.put(w, s)
   })
 }

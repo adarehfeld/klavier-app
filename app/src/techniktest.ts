@@ -3,7 +3,11 @@
 import beispiel from '../../beispiele/abendgang.musicxml?raw'
 import { bereit, liesZugang, sendeBericht, wandleUm, type Zugang } from './dienst'
 import { Piano, type Ereignis, type Ton } from './midi'
-import { ladeVerovio, liesXml, mitKennungen, noteBei, setzeFinger, zeichne } from './noten'
+import { setzeFinger } from './kern/bearbeiten'
+import { liesMusicXml } from './kern/einlesen'
+import { liesXml, schreibXml } from './kern/partitur'
+import { el, s } from './oberflaeche'
+import { ladeVerovio, noteBei, setze, zeigeWahl } from './satz'
 import { alsPng, gibFrei, oeffnePdf, seitenbild, type Pdf } from './pdf'
 import { lies, schreibe } from './speicher'
 
@@ -15,14 +19,6 @@ const bericht: Record<string, Eintrag> = (await lies<Record<string, Eintrag>>('b
 const seite = document.querySelector('main')!
 const jetzt = () => new Date().toISOString()
 const fehlertext = (f: unknown) => (f instanceof Error ? `${f.name}: ${f.message}` : String(f))
-const s = (ms: number) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`
-
-function el<K extends keyof HTMLElementTagNameMap>(name: K, eigenschaften: object = {}, ...kinder: (Node | string)[]): HTMLElementTagNameMap[K] {
-  const e = document.createElement(name)
-  Object.assign(e, eigenschaften)
-  e.append(...kinder)
-  return e
-}
 
 function knopf(text: string, tun: () => unknown, haupt = false): HTMLButtonElement {
   return el('button', { textContent: text, className: haupt ? 'haupt' : '', onclick: () => void tun() })
@@ -35,7 +31,7 @@ function dateiKnopf(text: string, tun: (datei: File) => unknown): HTMLLabelEleme
     if (datei) void tun(datei)
     feld.value = ''
   }
-  return el('label', { className: 'datei' }, text, feld)
+  return el('label', { className: 'knopf' }, text, feld)
 }
 
 class Abschnitt {
@@ -218,20 +214,15 @@ const gesendet = { bis: 0, echo: 0 }
   const a = new Abschnitt('noten', '5 Noten und Fingersatz', 'Tippe eine Note an, dann eine Zahl.')
   const blatt = el('div', { className: 'noten antippbar' })
   const zahlen = el('div')
-  let xml = mitKennungen(liesXml(beispiel))
+  let xml = liesMusicXml(beispiel)
   let gewaehlt = ''
   const male = async () => {
     const start = performance.now()
-    blatt.innerHTML = await zeichne(xml, blatt.clientWidth || 714)
+    blatt.replaceChildren(...(await setze(xml, { breite: blatt.clientWidth || 714, linie: 1.75 })).map((z) => z.bild))
     markiere()
     return performance.now() - start
   }
-  const markiere = () => {
-    for (const e of blatt.querySelectorAll('.gewaehlt')) e.classList.remove('gewaehlt')
-    if (!gewaehlt) return
-    blatt.querySelector(`#${CSS.escape(gewaehlt)}`)?.classList.add('gewaehlt')
-    blatt.querySelector(`[data-startid="#${CSS.escape(gewaehlt)}"]`)?.classList.add('gewaehlt')
-  }
+  const markiere = () => zeigeWahl(blatt, gewaehlt)
   blatt.onclick = (e) => {
     const note = noteBei(blatt, e.clientX, e.clientY)
     if (note) { gewaehlt = note; markiere() }
@@ -240,7 +231,7 @@ const gesendet = { bis: 0, echo: 0 }
     zahlen.append(knopf(n, () => a.versuche(async () => {
       if (!gewaehlt) return
       setzeFinger(xml, gewaehlt, n)
-      const text = new XMLSerializer().serializeToString(xml)
+      const text = schreibXml(xml)
       xml = liesXml(text)
       await schreibe('beispiel', text)
       a.melde('gut', `Finger ${n} gespeichert, neu gezeichnet in ${s(await male())}`)
@@ -309,7 +300,7 @@ let seitenPng: Blob | undefined
     const start = performance.now()
     const ergebnis = await wandleUm(zugang, seitenPng)
     const dauer = performance.now() - start
-    blatt.innerHTML = await zeichne(mitKennungen(liesXml(ergebnis.musicxml)), blatt.clientWidth)
+    blatt.replaceChildren(...(await setze(liesMusicXml(ergebnis.musicxml), { breite: blatt.clientWidth, linie: 1.75 })).map((z) => z.bild))
     a.melde('gut', `${ergebnis.takte.length} Takte, ${ergebnis.fingersaetze} Fingersätze in ${s(dauer)}`, { hinweise: ergebnis.hinweise })
   }), true), blatt)
 }

@@ -1,0 +1,152 @@
+/** Notensatz mit Verovio. Jede Notenzeile wird ein eigenes Bild, damit die App sie frei anordnen kann. */
+
+import type { VerovioToolkit } from 'verovio/esm'
+import { neu, schreibXml, takteVon } from './kern/partitur'
+
+let werkzeug: Promise<VerovioToolkit> | undefined
+
+export function ladeVerovio(): Promise<VerovioToolkit> {
+  werkzeug ??= (async () => {
+    const [{ default: modul }, { VerovioToolkit }] = await Promise.all([import('verovio/wasm'), import('verovio/esm')])
+    return new VerovioToolkit(await modul())
+  })()
+  werkzeug.catch(() => { werkzeug = undefined })
+  return werkzeug
+}
+
+const SVG = 'http://www.w3.org/2000/svg'
+const RAND = 300 // Platz links für die Klammer, in Verovio-Einheiten
+const MM = 810 / 155 // Das iPad zeigt 810 Punkte auf 155 mm
+
+export interface TaktLage { id: string; links: number; rechts: number; oben: number; unten: number }
+export interface Zeile { bild: SVGSVGElement; hoehe: number; takte: TaktLage[] }
+export interface SatzWunsch {
+  breite: number
+  /** Abstand der Notenlinien in mm auf dem iPad. Im Druck sind es rund 1,75. */
+  linie: number
+  /** Kennungen der Takte, die eine neue Zeile beginnen. Ohne Angabe bricht Verovio selbst um. */
+  umbrueche?: string[]
+}
+
+export async function setze(xml: Document, { breite, linie, umbrueche }: SatzWunsch): Promise<Zeile[]> {
+  const vrv = await ladeVerovio()
+  const scale = ((linie * MM) / 18) * 100
+  let quelle = xml
+  if (umbrueche) {
+    quelle = xml.cloneNode(true) as Document
+    for (const t of takteVon(quelle)) if (umbrueche.includes(t.getAttribute('id')!) && t.previousElementSibling) t.prepend(neu(quelle, 'print', '', { 'new-system': 'yes' }))
+  }
+  vrv.setOptions({
+    pageWidth: Math.round((breite * 100) / scale), pageHeight: 60000, adjustPageHeight: true, scale,
+    header: 'none', footer: 'none', mnumInterval: 0, breaks: umbrueche ? 'encoded' : 'auto',
+    pageMarginLeft: RAND / 10, pageMarginRight: 10, pageMarginTop: 0, pageMarginBottom: 0,
+    spacingStaff: 7, // rechte und linke Hand so nah wie im Druck, bei Bedarf macht Verovio mehr Platz
+    svgViewBox: true, svgAdditionalAttribute: ['fing@startid'],
+  })
+  if (!vrv.loadData(schreibXml(quelle))) throw new Error('Die Noten lassen sich nicht anzeigen')
+  const nummern = new Map(takteVon(xml).map((t) => [t.getAttribute('id')!, t.getAttribute('number') ?? '']))
+  // Zum Messen muss das Bild auf der Seite liegen, aber nicht zu sehen sein
+  const buehne = document.createElement('div')
+  buehne.style.cssText = `position:absolute;left:0;top:0;width:${breite}px;height:0;overflow:hidden;visibility:hidden`
+  document.body.append(buehne)
+  try {
+    const zeilen: Zeile[] = []
+    for (let seite = 1; seite <= vrv.getPageCount(); seite++) {
+      buehne.innerHTML = vrv.renderToSVG(seite)
+      const defs = new Map([...buehne.querySelectorAll('defs > *')].map((d) => [d.id, d]))
+      for (const g of buehne.querySelectorAll('.placeholder, .pageMilestone')) g.remove()
+      const gemessen = [...buehne.querySelectorAll<SVGGElement>('g.system')].map((g, i) => {
+        richteNummerAus(g, nummern, i === 0 && seite === 1)
+        return { g, box: g.getBBox(), takte: misseTakte(g) }
+      })
+      for (const { g, box, takte } of gemessen) {
+        const oben = box.y - 20
+        const hoch = box.height + 40
+        const breit = (breite * 1000) / scale
+        const bild = document.createElementNS(SVG, 'svg')
+        bild.setAttribute('viewBox', `${-RAND} ${oben} ${breit} ${hoch}`)
+        bild.setAttribute('class', 'zeile')
+        const eigene = document.createElementNS(SVG, 'defs')
+        for (const id of new Set([...g.querySelectorAll('use')].map((u) => (u.getAttribute('xlink:href') ?? u.getAttribute('href') ?? '').slice(1)))) {
+          const d = defs.get(id)
+          if (d) eigene.append(d.cloneNode(true))
+        }
+        bild.append(eigene, g)
+        zeilen.push({ bild, hoehe: (hoch * scale) / 1000, takte })
+      }
+    }
+    return zeilen
+  } finally {
+    buehne.remove()
+  }
+}
+
+/** Taktnummern stehen linksbündig über dem Zeilenanfang, nie am ersten Takt des Stücks. */
+function richteNummerAus(g: Element, nummern: Map<string, string>, erste: boolean): void {
+  const nr = [...g.querySelectorAll('g.mNum')]
+  nr.forEach((m, i) => {
+    const text = m.querySelector('text')
+    const takt = m.closest('g.measure')?.id ?? ''
+    const wert = nummern.get(takt) ?? ''
+    if (i || erste || !text || !/^\d+$/.test(wert) || Number(wert) < 2) { m.remove(); return }
+    text.setAttribute('x', '0')
+    text.setAttribute('text-anchor', 'start')
+  })
+}
+
+function misseTakte(g: Element): TaktLage[] {
+  return [...g.querySelectorAll('g.measure')].map((m) => {
+    const linien = [...m.querySelectorAll(':scope > g.staff > path')].map((p) => (p.getAttribute('d') ?? '').match(/-?[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0])
+    const y = linien.map((l) => l[1]!)
+    return { id: m.id, links: Math.min(...linien.map((l) => l[0]!)), rechts: Math.max(...linien.map((l) => l[2]!)), oben: Math.min(...y), unten: Math.max(...y) }
+  })
+}
+
+/** Blauer Strich über auffälligen Takten. */
+export function markiereTakte(zeilen: Zeile[], ids: Set<string>): void {
+  for (const z of zeilen) {
+    for (const alt of z.bild.querySelectorAll('.auffaellig')) alt.remove()
+    const [, y] = z.bild.getAttribute('viewBox')!.split(' ').map(Number)
+    for (const t of z.takte) {
+      if (!ids.has(t.id)) continue
+      const r = document.createElementNS(SVG, 'rect')
+      for (const [k, v] of Object.entries({ x: t.links + 60, y: y!, width: Math.max(0, t.rechts - t.links - 120), height: 60, class: 'auffaellig' })) r.setAttribute(k, String(v))
+      z.bild.append(r)
+    }
+  }
+}
+
+/** Größter Abstand in Punkten, in dem ein Tipp noch zu einer Note gehört */
+const TIPPWEITE = 44
+
+/** So nah beieinander gelten Noten als eine Stelle, zum Beispiel ein Akkord */
+const GLEICHE_STELLE = 16
+
+/**
+ * Findet die Note, die einem Tipp am nächsten liegt. Genau treffen muss man sie nicht.
+ * Liegt dort schon die gewählte Note, kommt die nächste an derselben Stelle dran.
+ */
+export function noteBei(blatt: Element, x: number, y: number, mitPausen = false, bisher?: string): string | undefined {
+  const nah: { id: string; d: number }[] = []
+  const suche = (kopf: Element, id: string | undefined) => {
+    const k = kopf.getBoundingClientRect()
+    // Hoch und runter ist mehr Platz als zur Nachbarnote, deshalb zählt die Höhe nur halb
+    const d = Math.hypot(x - (k.left + k.right) / 2, (y - (k.top + k.bottom) / 2) / 2)
+    if (id && d < TIPPWEITE) nah.push({ id, d })
+  }
+  for (const kopf of blatt.querySelectorAll('g.note .notehead')) suche(kopf, kopf.closest('g.note')?.id)
+  if (mitPausen) for (const p of blatt.querySelectorAll('g.rest, g.mRest')) suche(p, p.id)
+  nah.sort((a, b) => a.d - b.d)
+  const hier = nah.filter((n, i) => !i || n.d < GLEICHE_STELLE)
+  const i = hier.findIndex((n) => n.id === bisher)
+  return (i >= 0 ? hier[(i + 1) % hier.length] : hier[0])?.id
+}
+
+/** Färbt die gewählte Note und ihre Fingersatzzahl blau. */
+export function zeigeWahl(blatt: Element, id: string | undefined): void {
+  for (const e of blatt.querySelectorAll('.gewaehlt')) e.classList.remove('gewaehlt')
+  if (!id) return
+  blatt.querySelector(`[id="${id}"]`)?.classList.add('gewaehlt')
+  blatt.querySelector(`[data-startid="#${id}"]`)?.classList.add('gewaehlt')
+}
+
