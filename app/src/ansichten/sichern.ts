@@ -1,5 +1,5 @@
 import { dateiKnopf, el, fehlertext, frage, knopf, zeige } from '../oberflaeche'
-import { baueSicherung, liesSicherung, merkeSicherung, spieleEin } from '../sicherung'
+import { baueSicherung, liesSicherung, merkeSicherung, sicherungsstand, spieleEin } from '../sicherung'
 import { stuecke } from '../stuecke'
 import { wandleOffeneUm } from '../umwandlung'
 
@@ -7,6 +7,8 @@ import { wandleOffeneUm } from '../umwandlung'
 export const sichern = (zurueck: (r: HTMLElement) => void | (() => void) | Promise<void | (() => void)>, titel = 'Sicherung') => (rahmen: HTMLElement): void => {
   rahmen.classList.add('schmal')
   const meldung = el('p', { className: 'neben' })
+  const wann = el('p', { className: 'neben', hidden: !stuecke().length })
+  void sicherungsstand().then((x) => { wann.textContent = x })
   const teilen = knopf('Sichern', () => sende(), 'haupt')
   teilen.disabled = true
   let datei: File | undefined
@@ -45,6 +47,7 @@ export const sichern = (zurueck: (r: HTMLElement) => void | (() => void) | Promi
     el('h1', { textContent: titel }),
     el('p', { textContent: 'Wähle nach dem Tippen „In Dateien sichern“.', hidden: !stuecke().length }),
     el('div', { className: 'reihe' }, ...(stuecke().length ? [teilen] : []), dateiKnopf('Sicherung einspielen', holeZurueck, '', '.json,application/json')),
+    wann,
     meldung,
     el('footer', {}, knopf('Zurück', () => zeige(zurueck))),
   )

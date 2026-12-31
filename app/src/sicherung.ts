@@ -5,7 +5,7 @@ import { ladeStuecke } from './stuecke'
 
 const KENNUNG = 'klavier-app-sicherung'
 /** Zugang ist geheim, der Rest stammt vom Techniktest */
-const NICHT = new Set(['zugang', 'bericht', 'besuche', 'block', 'kennung', 'beispiel', 'letzteSicherung'])
+const NICHT = new Set(['zugang', 'bericht', 'besuche', 'block', 'kennung', 'beispiel', 'letzteSicherung', 'nutzung'])
 
 const alsText = (b: ArrayBuffer): string => {
   const bytes = new Uint8Array(b)
@@ -55,4 +55,24 @@ export async function spieleEin(werte: Record<string, unknown>): Promise<void> {
 export const merkeSicherung = () => schreibe('letzteSicherung', Date.now())
 export async function sicherungFaellig(): Promise<boolean> {
   return Date.now() - ((await lies<number>('letzteSicherung')) ?? 0) > 7 * 86_400_000
+}
+
+/**
+ * iPadOS kann Daten einer Webseite nach mehr als 7 Tagen ohne Benutzung löschen. Ob das im MIDIWeb Browser passiert,
+ * zeigt nur der Alltag. Deshalb merkt sich die App die längste Pause, nach der noch alles da war.
+ */
+export interface Nutzung { zuletzt: number; laengstePause: number }
+export async function merkeNutzung(jetzt = Date.now()): Promise<Nutzung> {
+  const alt = await lies<Nutzung>('nutzung')
+  const neu = { zuletzt: jetzt, laengstePause: Math.max(alt?.laengstePause ?? 0, alt ? (jetzt - alt.zuletzt) / 86_400_000 : 0) }
+  await schreibe('nutzung', neu)
+  return neu
+}
+export async function sicherungsstand(): Promise<string> {
+  const letzte = await lies<number>('letzteSicherung')
+  const pause = Math.floor((await lies<Nutzung>('nutzung'))?.laengstePause ?? 0)
+  return [
+    letzte ? `Letzte Sicherung: ${new Date(letzte).toLocaleDateString('de-DE')}` : 'Noch keine Sicherung',
+    pause >= 8 ? `Auch nach ${pause} Tagen Pause waren alle Daten noch da.` : '',
+  ].filter(Boolean).join('. ')
 }

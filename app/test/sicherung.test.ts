@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { expect, it } from 'vitest'
-import { baueSicherung, liesSicherung, spieleEin } from '../src/sicherung'
+import { baueSicherung, liesSicherung, merkeNutzung, sicherungsstand, spieleEin } from '../src/sicherung'
 import { alleSchluessel, lies, schreibe } from '../src/speicher'
 import { aendere, legeAn, loescheStueck, ordne, stuecke, type Stueck } from '../src/stuecke'
 
@@ -37,4 +37,12 @@ it('weist fremde und halbe Dateien ab, ohne etwas zu ändern', async () => {
   const text = await (await baueSicherung()).text()
   await expect(liesSicherung(new Blob([text.slice(0, -20)]))).rejects.toThrow('unvollständig')
   expect(await alleSchluessel()).toEqual(vorher)
+})
+
+it('merkt sich die längste Pause, die alle Daten überstanden haben', async () => {
+  const tag = 86_400_000
+  await merkeNutzung(100 * tag)
+  await merkeNutzung(109 * tag)
+  expect((await merkeNutzung(110 * tag)).laengstePause).toBe(9)
+  expect(await sicherungsstand()).toContain('Auch nach 9 Tagen Pause')
 })

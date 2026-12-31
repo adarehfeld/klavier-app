@@ -1,0 +1,41 @@
+/** Klang aus dem iPad: Metronom und Ersatz, falls das Piano keine Töne annimmt. */
+
+let ton: AudioContext | undefined
+
+/** Muss einmal direkt nach einem Tippen aufgerufen werden, sonst bleibt iPadOS stumm. */
+export function weckeKlang(): void {
+  ton ??= new AudioContext()
+  if (ton.state !== 'running') void ton.resume().catch(() => {})
+}
+
+/** Rechnet eine Zeit von performance.now() in die Uhr der Tonausgabe um. */
+function uhr(zeit: number): number {
+  const t = ton!
+  return Math.max(t.currentTime, t.currentTime + (zeit - performance.now()) / 1000 - (t.outputLatency || t.baseLatency || 0))
+}
+
+/** Ein Schlag des Metronoms. Gibt eine Funktion zurück, die ihn wieder absagt. */
+export function schlage(zeit: number, betont: boolean): () => void {
+  if (!ton) return () => {}
+  const t = uhr(zeit)
+  const welle = new OscillatorNode(ton, { type: 'triangle', frequency: betont ? 1760 : 1175 })
+  const laut = new GainNode(ton, { gain: 0 })
+  laut.gain.setValueAtTime(betont ? 0.5 : 0.3, t)
+  laut.gain.exponentialRampToValueAtTime(0.001, t + 0.06)
+  welle.connect(laut).connect(ton.destination)
+  welle.start(t)
+  welle.stop(t + 0.07)
+  return () => { welle.disconnect() }
+}
+
+export function toene(hoehe: number, zeit: number, dauer: number): void {
+  if (!ton) return
+  const t = uhr(zeit)
+  const welle = new OscillatorNode(ton, { type: 'triangle', frequency: 440 * 2 ** ((hoehe - 69) / 12) })
+  const laut = new GainNode(ton, { gain: 0 })
+  laut.gain.setValueAtTime(0.3, t)
+  laut.gain.exponentialRampToValueAtTime(0.001, t + dauer / 1000)
+  welle.connect(laut).connect(ton.destination)
+  welle.start(t)
+  welle.stop(t + dauer / 1000 + 0.02)
+}

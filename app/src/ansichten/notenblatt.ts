@@ -1,13 +1,20 @@
-/** Zeigt ein Stück wie im Notenheft. Blättern in Hälften, die gespielte Zeile bewegt sich nie. */
+/** Ein Stück durchspielen: Die App hört zu, blättert mit und zeigt erst danach, was auffiel. */
 
-import { liesXml } from '../kern/partitur'
+import type { Ergebnis } from '../kern/bewerten'
+import { Folger } from '../kern/folgen'
+import { liesXml, takteVon } from '../kern/partitur'
+import { baueSpielplan } from '../kern/spielplan'
 import { bildeBloecke, blaettere, type Haelften } from '../kern/umblaettern'
-import { el, fehlertext, frage, knopf, pausezeichen, zeige } from '../oberflaeche'
-import { setze, type Zeile } from '../satz'
+import { WERTE_HOEREN } from '../kern/werte'
+import { beiVerbindung, hoere, pianoDa, pianoHinweis, verbindePiano } from '../klavier'
+import { weckeKlang } from '../klang'
+import { bleibWach, el, fehlertext, frage, knopf, pausezeichen, zeige } from '../oberflaeche'
+import { loescheFehler, setze, zeigeFehler, type Zeile } from '../satz'
 import { aendere, liesNoten, loescheStueck, stueck } from '../stuecke'
 import { angabenfelder } from './angaben'
 import { bearbeiter } from './bearbeiter'
 import { bibliothek } from './bibliothek'
+import { uebung } from './uebung'
 
 const LINIE = 1.75
 const ABSTAND = 10 // zwischen den Zeilen
@@ -23,7 +30,8 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
   const oben = el('div', { className: 'haelfte' })
   const unten = el('div', { className: 'haelfte' })
   const flaeche = el('main', {}, oben, unten)
-  rahmen.append(el('header', {}, el('div'), pausezeichen(() => void menue())), flaeche)
+  const links = el('div', { className: 'neben' })
+  rahmen.append(el('header', {}, links, pausezeichen(() => void menue())), flaeche)
 
   let zeilen: Zeile[] = []
   let bloecke: number[][] = [[]]
@@ -48,17 +56,71 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
     stand = [0, bloecke.length > 1 ? 1 : undefined]
     male()
   }
-  const blockVon = (z: number) => bloecke.findIndex((b) => b.includes(z))
-  /** Für das Mitlaufen beim Spielen: `folge` sind die Zeilen in Spielreihenfolge. */
-  const folge = (reihe: number[], p: number) => { stand = blaettere(stand, reihe, p, blockVon); male() }
-
-  // Ohne Piano blättere ich durch Tippen: links zurück, sonst weiter
-  flaeche.onclick = (e) => {
-    const seite = Math.floor((stand[0] ?? 0) / 2)
-    const ziel = seite + (e.clientX < innerWidth / 4 ? -1 : 1)
-    if (ziel < 0 || ziel * 2 >= bloecke.length) return
-    stand = [ziel * 2, ziel * 2 + 1 < bloecke.length ? ziel * 2 + 1 : undefined]
+  const zeigeSeite = (seite: number) => {
+    stand = [seite * 2, seite * 2 + 1 < bloecke.length ? seite * 2 + 1 : undefined]
     male()
+  }
+  const blockVon = (z: number) => bloecke.findIndex((b) => b.includes(z))
+
+  // Zuhören ------------------------------------------------------------------
+  const plan = baueSpielplan(xml)
+  const taktIds = takteVon(xml).map((x) => x.getAttribute('id')!)
+  /** Zeilen in der Reihenfolge, in der ich sie spiele */
+  let reihe: number[] = []
+  let folger = new Folger(plan)
+  let ergebnis: Ergebnis | undefined
+  const gedrueckt = new Set<number>()
+  let stille = 0
+
+  const maleLinks = () => {
+    if (ergebnis) links.replaceChildren(knopf('Weiter', vonVorn, 'haupt'))
+    else links.textContent = pianoHinweis()
+  }
+  const vonVorn = () => {
+    ergebnis = undefined
+    folger = new Folger(plan)
+    loescheFehler(zeilen)
+    maleLinks()
+    zeigeSeite(0)
+  }
+  const werteAus = () => {
+    // Ein paar Töne zwischendurch sind kein Durchspielen
+    if (folger.gespielt.length < 4) { folger = new Folger(plan); return }
+    ergebnis = folger.werteAus()
+    zeigeFehler(zeilen, new Map([...ergebnis.fehler].map(([t, f]) => [taktIds[t]!, f.noten])))
+    const erster = Math.min(...ergebnis.fehler.keys())
+    if (Number.isFinite(erster)) zeigeSeite(Math.floor(blockVon(zeileVon(erster)) / 2))
+    maleLinks()
+  }
+  const zeileVon = (takt: number) => zeilen.findIndex((z) => z.takte.some((x) => x.id === taktIds[takt]))
+  const warteAufStille = () => {
+    clearTimeout(stille)
+    if (ergebnis || !folger.gespielt.length || gedrueckt.size) return
+    stille = window.setTimeout(werteAus, folger.amEnde ? WERTE_HOEREN.stilleAmEnde : WERTE_HOEREN.stilleMittendrin)
+  }
+  const nichtMehrHoeren = hoere((e) => {
+    if (e.art === 'an') gedrueckt.add(e.ton)
+    else if (e.art === 'aus') gedrueckt.delete(e.ton)
+    else return
+    if (ergebnis || !zeilen.length) return
+    if (e.art === 'an') {
+      const p = folger.spiele({ hoehe: e.ton, zeit: e.zeit, staerke: e.wert })
+      if (p >= 0) { stand = blaettere(stand, reihe, plan.schritte[p]!.folge, blockVon); male() }
+    }
+    warteAufStille()
+  })
+  const nichtMehrVerbunden = beiVerbindung(() => {
+    if (!pianoDa()) { gedrueckt.clear(); clearTimeout(stille); folger.unterbrochen() }
+    maleLinks()
+  })
+  void verbindePiano()
+  maleLinks()
+
+  // Solange ich nicht spiele, blättere ich durch Tippen: links zurück, sonst weiter
+  flaeche.onclick = (e) => {
+    if (folger.gespielt.length && !ergebnis) return
+    const ziel = Math.floor((stand[0] ?? 0) / 2) + (e.clientX < innerWidth / 4 ? -1 : 1)
+    if (ziel >= 0 && ziel * 2 < bloecke.length) zeigeSeite(ziel)
   }
   const menue = () => {
     const d = el('dialog', { className: 'menue' })
@@ -66,6 +128,10 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
     const punkt = (text: string, tun: () => unknown) => knopf(text, () => { zu(); void tun() }, 'text')
     d.append(
       punkt('Weiter', () => {}),
+      // Nur für den Test am Piano. In Schritt 6 entscheidet die App selbst.
+      punkt('Test: Noten warten', () => { weckeKlang(); return zeige(uebung(id, { art: 'warten' }, notenblatt(id, zurueck))) }),
+      punkt('Test: Noten warten, nur rechts', () => { weckeKlang(); return zeige(uebung(id, { art: 'warten', hand: 'rechts' }, notenblatt(id, zurueck))) }),
+      punkt('Test: Tempo 60 %', () => { weckeKlang(); return zeige(uebung(id, { art: 'tempo', anteil: 0.6 }, notenblatt(id, zurueck))) }),
       punkt('Fingersatz und Noten ändern', () => zeige(bearbeiter(id, 'alles'))),
       punkt('Angaben', () => zeige(angaben(id, notenblatt(id, zurueck)))),
       punkt('Löschen', async () => { if (await frage(`„${s.titel}“ löschen? Auch Fingersätze und Fortschritt gehen verloren.`, 'Löschen', 'Abbrechen')) { await loescheStueck(id); void zeige(bibliothek) } }),
@@ -76,23 +142,25 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
     d.showModal()
   }
 
-  let sperre: WakeLockSentinel | undefined
-  const halteWach = async () => { if (!document.hidden) sperre = await navigator.wakeLock?.request('screen').catch(() => undefined) }
+  const lassSchlafen = bleibWach()
+  document.addEventListener('visibilitychange', eingeschlafen)
+  function eingeschlafen() { if (document.hidden) { gedrueckt.clear(); clearTimeout(stille); folger.unterbrochen() } else void verbindePiano() }
   let warte = 0
   const neuVerteilen = () => { clearTimeout(warte); warte = window.setTimeout(verteile, 200) }
   try {
     zeilen = await setze(xml, { breite: flaeche.clientWidth - 96, linie: LINIE })
   } catch (f) { flaeche.append(el('p', { textContent: fehlertext(f) })); return }
+  reihe = plan.folge.map(zeileVon)
   verteile()
-  void halteWach()
   addEventListener('resize', neuVerteilen)
-  document.addEventListener('visibilitychange', halteWach)
-  ;(rahmen as HTMLElement & { folge?: typeof folge }).folge = folge
   return () => {
     clearTimeout(warte)
+    clearTimeout(stille)
+    nichtMehrHoeren()
+    nichtMehrVerbunden()
     removeEventListener('resize', neuVerteilen)
-    document.removeEventListener('visibilitychange', halteWach)
-    void sperre?.release().catch(() => {})
+    document.removeEventListener('visibilitychange', eingeschlafen)
+    lassSchlafen()
   }
 }
 

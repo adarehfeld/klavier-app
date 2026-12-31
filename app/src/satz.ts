@@ -38,7 +38,7 @@ export async function setze(xml: Document, { breite, linie, umbrueche }: SatzWun
   }
   vrv.setOptions({
     pageWidth: Math.round((breite * 100) / scale), pageHeight: 60000, adjustPageHeight: true, scale,
-    header: 'none', footer: 'none', mnumInterval: 0, breaks: umbrueche ? 'encoded' : 'auto',
+    header: 'none', footer: 'none', mnumInterval: 0, breaks: umbrueche ? 'encoded' : 'auto', minLastJustification: umbrueche ? 0 : 0.8,
     pageMarginLeft: RAND / 10, pageMarginRight: 10, pageMarginTop: 0, pageMarginBottom: 0,
     spacingStaff: 7, // rechte und linke Hand so nah wie im Druck, bei Bedarf macht Verovio mehr Platz
     svgViewBox: true, svgAdditionalAttribute: ['fing@startid'],
@@ -55,8 +55,8 @@ export async function setze(xml: Document, { breite, linie, umbrueche }: SatzWun
       buehne.innerHTML = vrv.renderToSVG(seite)
       const defs = new Map([...buehne.querySelectorAll('defs > *')].map((d) => [d.id, d]))
       for (const g of buehne.querySelectorAll('.placeholder, .pageMilestone')) g.remove()
-      const gemessen = [...buehne.querySelectorAll<SVGGElement>('g.system')].map((g, i) => {
-        richteNummerAus(g, nummern, i === 0 && seite === 1)
+      const gemessen = [...buehne.querySelectorAll<SVGGElement>('g.system')].map((g) => {
+        richteNummerAus(g, nummern)
         return { g, box: g.getBBox(), takte: misseTakte(g) }
       })
       for (const { g, box, takte } of gemessen) {
@@ -82,13 +82,13 @@ export async function setze(xml: Document, { breite, linie, umbrueche }: SatzWun
 }
 
 /** Taktnummern stehen linksbündig über dem Zeilenanfang, nie am ersten Takt des Stücks. */
-function richteNummerAus(g: Element, nummern: Map<string, string>, erste: boolean): void {
+function richteNummerAus(g: Element, nummern: Map<string, string>): void {
   const nr = [...g.querySelectorAll('g.mNum')]
   nr.forEach((m, i) => {
     const text = m.querySelector('text')
     const takt = m.closest('g.measure')?.id ?? ''
     const wert = nummern.get(takt) ?? ''
-    if (i || erste || !text || !/^\d+$/.test(wert) || Number(wert) < 2) { m.remove(); return }
+    if (i || !text || !/^\d+$/.test(wert) || Number(wert) < 2) { m.remove(); return }
     text.setAttribute('x', '0')
     text.setAttribute('text-anchor', 'start')
   })
@@ -150,3 +150,47 @@ export function zeigeWahl(blatt: Element, id: string | undefined): void {
   blatt.querySelector(`[data-startid="#${id}"]`)?.classList.add('gewaehlt')
 }
 
+
+/** Nach dem Spielen: auffällige Takte hellorange mit kräftigem Strich, falsche Noten orange. */
+export function zeigeFehler(zeilen: Zeile[], fehler: Map<string, Set<string>>): void {
+  loescheFehler(zeilen)
+  for (const z of zeilen) for (const t of z.takte) {
+    const noten = fehler.get(t.id)
+    if (!noten) continue
+    const form = (y: number, height: number, klasse: string) => {
+      const r = document.createElementNS(SVG, 'rect')
+      for (const [k, v] of Object.entries({ x: t.links, y, width: t.rechts - t.links, height, class: klasse })) r.setAttribute(k, String(v))
+      z.bild.querySelector('g.system')!.before(r)
+    }
+    form(t.oben - 480, t.unten - t.oben + 750, 'fehlertakt')
+    form(t.oben - 540, 70, 'fehlerstrich')
+    faerbe([z], noten)
+  }
+}
+/** Färbt Noten orange. */
+export function faerbe(zeilen: Zeile[], ids: Iterable<string>): void {
+  for (const id of ids) for (const z of zeilen) z.bild.querySelector(`[id="${id}"]`)?.classList.add('fehler')
+}
+export function loescheFehler(zeilen: Zeile[]): void {
+  for (const z of zeilen) {
+    for (const e of z.bild.querySelectorAll('.fehlertakt, .fehlerstrich')) e.remove()
+    for (const e of z.bild.querySelectorAll('.fehler')) e.classList.remove('fehler')
+  }
+}
+
+/** Hellgrauer Streifen hinter der Stelle, die jetzt dran ist. Ohne Noten verschwindet er. */
+export function zeigeStelle(zeilen: Zeile[], ids: string[]): void {
+  let fertig = false
+  for (const z of zeilen) {
+    const alt = z.bild.querySelector('.stelle')
+    const koepfe = fertig ? [] : ids.flatMap((id) => { const k = z.bild.querySelector<SVGGElement>(`[id="${id}"] .notehead`); return k ? [k.getBBox()] : [] })
+    const takt = koepfe.length ? z.takte.find((t) => koepfe[0]!.x >= t.links - 50 && koepfe[0]!.x <= t.rechts) : undefined
+    if (!takt) { alt?.remove(); continue }
+    fertig = true
+    const r = alt ?? document.createElementNS(SVG, 'rect')
+    const links = Math.min(...koepfe.map((k) => k.x)) - 110
+    const rechts = Math.max(...koepfe.map((k) => k.x + k.width)) + 110
+    for (const [k, v] of Object.entries({ x: links, y: takt.oben - 270, width: rechts - links, height: takt.unten - takt.oben + 540, class: 'stelle' })) r.setAttribute(k, String(v))
+    if (!alt) z.bild.querySelector('g.system')!.before(r)
+  }
+}

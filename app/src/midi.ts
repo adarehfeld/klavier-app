@@ -47,7 +47,19 @@ export class Piano {
     return () => { this.#hoerer.delete(f) }
   }
 
+  /** Töne, die die App selbst schickt. Kommen sie zurück, sind sie nicht von mir. */
+  #eigene: { ton: number; staerke: number; zeit: number }[] = []
+
+  /** Lässt das Piano einen Ton spielen. Zeiten wie bei performance.now(). */
+  spiele(ton: number, staerke: number, beginn: number, dauer: number): void {
+    this.sende([0x90, ton, staerke], beginn)
+    this.sende([0x80, ton, 0], beginn + dauer)
+  }
+
   sende(daten: number[], zeit?: number): void {
+    const jetzt = performance.now()
+    this.#eigene = this.#eigene.filter((e) => e.zeit > jetzt - 1000)
+    if ((daten[0]! & 0xf0) === 0x90 && daten[2]) this.#eigene.push({ ton: daten[1]!, staerke: daten[2], zeit: zeit ?? jetzt })
     for (const aus of nurPiano(this.#zugriff.outputs.values())) aus.send(daten, zeit)
   }
 
@@ -58,6 +70,7 @@ export class Piano {
     const jetzt = performance.now()
     const zeit = e.timeStamp > 0 && Math.abs(jetzt - e.timeStamp) < 1000 ? e.timeStamp : jetzt
     const melde = (ereignis: Ereignis) => { for (const f of this.#hoerer) f(ereignis) }
+    if (art === 0x90 && this.#eigene.some((x) => x.ton === ton && x.staerke === wert && Math.abs(x.zeit - zeit) < 120)) return
     if (art === 0x90 && wert > 0) melde({ art: 'an', ton, wert, zeit })
     else if (art === 0x80 || art === 0x90) melde({ art: 'aus', ton, wert, zeit })
     else if (art === 0xb0 && ton === 64) {

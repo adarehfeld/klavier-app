@@ -62,3 +62,22 @@ export function pausezeichen(tun: () => void): HTMLButtonElement {
   b.innerHTML = PAUSE
   return b
 }
+
+/** Lässt den Bildschirm an, bis die zurückgegebene Funktion aufgerufen wird. */
+export function bleibWach(): () => void {
+  let sperre: WakeLockSentinel | undefined
+  let vorbei = false
+  const halte = async () => {
+    if (document.hidden) return
+    const neu = await navigator.wakeLock?.request('screen').catch(() => undefined)
+    if (vorbei) void neu?.release().catch(() => {})
+    else sperre = neu
+  }
+  void halte()
+  document.addEventListener('visibilitychange', halte)
+  return () => {
+    vorbei = true
+    document.removeEventListener('visibilitychange', halte)
+    void sperre?.release().catch(() => {})
+  }
+}

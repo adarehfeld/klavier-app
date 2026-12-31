@@ -25,6 +25,8 @@ export async function start(rahmen: HTMLElement): Promise<void> {
   ;(linie.firstElementChild as HTMLElement).style.width = `${Math.min(100, (fertig / ZIEL) * 100)}%`
   const unten = el('div', { className: 'unten' })
   if (stuecke().some((x) => !x.anlage) && await sicherungFaellig()) unten.append(knopf('Sicherung speichern', () => zeige(sichern(start)), 'text'))
+  // Ist der Speicher leer, ist der Weg zur Sicherung der wichtigste
+  if (!stuecke().length) unten.append(knopf('Sicherung einspielen', () => zeige(sichern(start)), 'text'))
   unten.append(
     el('div', { className: 'zwischen' }, el('div', { className: 'stand', textContent: `${fertig} von ${ZIEL}` }), knopf('Stücke', () => zeige(bibliothek), 'text')),
     linie,
