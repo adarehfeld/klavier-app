@@ -51,6 +51,25 @@ export async function zeichne(xml: Document, breite: number, linienabstandMm = 1
   return vrv.renderToSVG(1)
 }
 
+/** Größter Abstand in Punkten, in dem ein Tipp noch zu einer Note gehört */
+const TIPPWEITE = 44
+
+/** Findet die Note, die einem Tipp am nächsten liegt. Genau treffen muss man sie nicht. */
+export function noteBei(blatt: Element, x: number, y: number): string | undefined {
+  let beste: string | undefined
+  let abstand = TIPPWEITE
+  for (const kopf of blatt.querySelectorAll('g.note .notehead')) {
+    const k = kopf.getBoundingClientRect()
+    // Hoch und runter ist mehr Platz als zur Nachbarnote, deshalb zählt die Höhe nur halb
+    const d = Math.hypot(x - (k.left + k.right) / 2, (y - (k.top + k.bottom) / 2) / 2)
+    if (d < abstand) {
+      abstand = d
+      beste = kopf.closest('g.note')?.id
+    }
+  }
+  return beste
+}
+
 /** Schreibt eine Fingersatzzahl an die Note oder ersetzt die vorhandene. */
 export function setzeFinger(xml: Document, kennung: string, finger: string): void {
   const note = xml.querySelector(`note[id="${CSS.escape(kennung)}"]`)

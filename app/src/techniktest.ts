@@ -3,7 +3,7 @@
 import beispiel from '../../beispiele/abendgang.musicxml?raw'
 import { bereit, liesZugang, sendeBericht, wandleUm, type Zugang } from './dienst'
 import { Piano, type Ereignis, type Ton } from './midi'
-import { ladeVerovio, liesXml, mitKennungen, setzeFinger, zeichne } from './noten'
+import { ladeVerovio, liesXml, mitKennungen, noteBei, setzeFinger, zeichne } from './noten'
 import { alsPng, gibFrei, oeffnePdf, seitenbild, type Pdf } from './pdf'
 import { lies, schreibe } from './speicher'
 
@@ -93,7 +93,7 @@ let zugang: Zugang | undefined
 
 // 2 Gerät ------------------------------------------------------------------
 {
-  const a = new Abschnitt('geraet', '2 Bildschirm und Browser', 'Halte das iPad hochkant und tippe auf „Vollbild“.')
+  const a = new Abschnitt('geraet', '2 Bildschirm und Browser', 'Halte das iPad hochkant. Schalte das Vollbild mit dem Knopf oben in der Leiste des Browsers ein und wieder aus.')
   const miss = async () => {
     const probe = el('div')
     probe.style.cssText = 'position:fixed;inset:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);visibility:hidden'
@@ -106,24 +106,19 @@ let zugang: Zugang | undefined
       bildschirm: [screen.width, screen.height], fenster: [innerWidth, innerHeight], flaeche: [kasten.width, kasten.height],
       rand: [rand.paddingTop, rand.paddingBottom], dichte: devicePixelRatio,
       vollbildMoeglich: 'requestFullscreen' in document.documentElement || 'webkitRequestFullscreen' in document.documentElement,
-      vollbild: !!document.fullscreenElement, midi: !!navigator.requestMIDIAccess, wachhalten: 'wakeLock' in navigator, teilen: 'share' in navigator,
+      midi: !!navigator.requestMIDIAccess, wachhalten: 'wakeLock' in navigator, teilen: 'share' in navigator,
       dauerhaft: await navigator.storage?.persisted?.().catch(() => undefined),
       speicherMB: speicher && [speicher.usage, speicher.quota].map((n) => Math.round((n ?? 0) / 1e6)),
     }
     probe.remove()
-    a.melde(innerWidth <= innerHeight ? 'gut' : 'offen', `Fläche ${daten.flaeche.join(' × ')}, Bildschirm ${daten.bildschirm.join(' × ')}${daten.vollbild ? ', Vollbild' : ''}`, { ...(bericht.geraet?.daten as object), [daten.vollbild ? 'imVollbild' : 'normal']: daten })
+    // Das Vollbild des Browsers meldet sich der Seite nicht, erkennbar ist es nur an der größeren Fläche
+    const alle = { ...(bericht.geraet?.daten as object), [daten.flaeche.join('x')]: daten }
+    const flaechen = Object.keys(alle).filter((k) => /^\d/.test(k)).map((k) => k.replace('x', ' × '))
+    a.melde(flaechen.length > 1 ? 'gut' : 'offen', `Fläche jetzt ${daten.flaeche.join(' × ')}. Gemessen: ${flaechen.join(', ')}`, alle)
   }
-  a.inhalt.append(knopf('Vollbild', () => a.versuche(async () => {
-    const wurzel = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void }
-    if (document.fullscreenElement) await document.exitFullscreen()
-    else if (wurzel.requestFullscreen) await wurzel.requestFullscreen()
-    else if (wurzel.webkitRequestFullscreen) wurzel.webkitRequestFullscreen()
-    else throw new Error('Dieser Browser kann kein Vollbild')
-    await new Promise((r) => setTimeout(r, 1200))
-    await miss()
-  })))
   void navigator.storage?.persist?.().catch(() => false).then(miss)
-  addEventListener('resize', () => void miss())
+  let warte = 0
+  addEventListener('resize', () => { clearTimeout(warte); warte = window.setTimeout(() => void miss(), 600) })
 }
 
 // 3 Piano hören --------------------------------------------------------------
@@ -134,15 +129,16 @@ const gesendet = { bis: 0, echo: 0 }
   const toene: Ton[] = []
   const offen = new Map<number, Ton>()
   let pedal = 0
+  const pedalweg: number[] = []
   let verzug: number[] = []
   const zeige = () => {
     const st = toene.map((t) => t.staerke)
     const da = toene.map((t) => t.dauer).filter((d) => d > 0)
     const anschluss = `Eingang: ${piano?.eingaenge.join(', ') || 'keiner'}. Ausgang: ${piano?.ausgaenge.join(', ') || 'keiner'}.`
-    if (!toene.length) { a.melde(piano?.eingaenge.length ? 'offen' : 'schlecht', anschluss); return }
+    if (!toene.length && !pedalweg.length) { a.melde(piano?.eingaenge.length ? 'offen' : 'schlecht', anschluss); return }
     const mm = (w: number[]) => (w.length ? `${Math.round(Math.min(...w))} bis ${Math.round(Math.max(...w))}` : '–')
     a.melde('gut', `${anschluss}\n${toene.length} Töne, Anschlag ${mm(st)}, Länge ${mm(da)} ms, Pedal ${pedal}-mal`, {
-      ein: piano?.eingaenge, aus: piano?.ausgaenge, toene: toene.slice(-60).map((t) => [t.ton, t.staerke, Math.round(t.dauer)]), pedal, verzugMs: mm(verzug),
+      ein: piano?.eingaenge, aus: piano?.ausgaenge, toene: toene.slice(-60).map((t) => [t.ton, t.staerke, Math.round(t.dauer)]), pedal, pedalweg: pedalweg.slice(-200), verzugMs: mm(verzug),
     })
   }
   a.inhalt.append(knopf('Verbinden', () => a.versuche(async () => {
@@ -160,7 +156,8 @@ const gesendet = { bis: 0, echo: 0 }
           const t = offen.get(e.ton)
           if (t) t.dauer = e.zeit - t.beginn
           offen.delete(e.ton)
-        } else if (e.wert >= 64) pedal++
+        } else if (e.art === 'pedalweg') { pedalweg.push(e.wert); return }
+        else pedal += e.wert
         zeige()
       })
     }
@@ -170,10 +167,15 @@ const gesendet = { bis: 0, echo: 0 }
 
 // 4 Piano spielen lassen ------------------------------------------------------
 {
-  const a = new Abschnitt('midi-aus', '4 Vorspielen', 'Die App spielt acht gleichmäßige Töne. Spiel dabei selbst nichts.')
+  const a = new Abschnitt('midi-aus', '4 Vorspielen', 'Die App spielt acht gleichmäßige Töne. Spiel dabei selbst nichts. Probier beide Knöpfe.')
   const antworten = el('div', { hidden: true })
-  const frage = (text: string, stand: Stand) => knopf(text, () => { antworten.hidden = true; a.melde(stand, `${letzter}: ${text}. Echo: ${gesendet.echo}`, { echo: gesendet.echo }) })
+  const frage = (text: string, stand: Stand) => knopf(text, () => { antworten.hidden = true; 
+    antwort[letzter] = letzter === 'Piano' ? { text, echo: gesendet.echo } : { text }
+    const beide = Object.keys(antwort).length > 1
+    a.melde(stand === 'gut' && !beide ? 'offen' : stand, Object.entries(antwort).map(([wo, w]) => `${wo}: ${w.text}`).join('. '), antwort)
+  })
   let letzter = ''
+  const antwort: Record<string, { text: string; echo?: number }> = {}
   antworten.append(frage('Gleichmäßig', 'gut'), frage('Holprig', 'offen'), frage('Nichts gehört', 'schlecht'))
   a.inhalt.append(
     knopf('Am Piano', () => a.versuche(async () => {
@@ -214,7 +216,7 @@ const gesendet = { bis: 0, echo: 0 }
 // 5 Noten und Fingersatz ------------------------------------------------------
 {
   const a = new Abschnitt('noten', '5 Noten und Fingersatz', 'Tippe eine Note an, dann eine Zahl.')
-  const blatt = el('div', { className: 'noten' })
+  const blatt = el('div', { className: 'noten antippbar' })
   const zahlen = el('div')
   let xml = mitKennungen(liesXml(beispiel))
   let gewaehlt = ''
@@ -231,8 +233,8 @@ const gesendet = { bis: 0, echo: 0 }
     blatt.querySelector(`[data-startid="#${CSS.escape(gewaehlt)}"]`)?.classList.add('gewaehlt')
   }
   blatt.onclick = (e) => {
-    const note = (e.target as Element).closest('g.note')
-    if (note) { gewaehlt = note.id; markiere() }
+    const note = noteBei(blatt, e.clientX, e.clientY)
+    if (note) { gewaehlt = note; markiere() }
   }
   for (const n of ['1', '2', '3', '4', '5']) {
     zahlen.append(knopf(n, () => a.versuche(async () => {
