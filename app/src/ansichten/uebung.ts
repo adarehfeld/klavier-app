@@ -6,7 +6,7 @@ import { liesXml, nachKennung, takteVon, teileVon } from '../kern/partitur'
 import { baueSpielplan, notenname, schlag, type Hand } from '../kern/spielplan'
 import { Warten } from '../kern/warten'
 import { WERTE_HOEREN as W } from '../kern/werte'
-import { bereiteMetronomVor, schlage } from '../metronom'
+import { schlage } from '../klang'
 import { beiVerbindung, hoere, pianoDa, pianoHinweis, verbindePiano } from '../klavier'
 import { bleibWach, el, fehlertext, knopf, pausezeichen, zeige } from '../oberflaeche'
 import { faerbe, loescheFehler, setze, zeigeFehler, zeigeStelle, type Zeile } from '../satz'
@@ -112,7 +112,6 @@ export const uebung = (id: string, aufgabe: Aufgabe, zurueck: Ansicht): Ansicht 
   // Tempotraining --------------------------------------------------------------
   const zaehleEin = () => {
     laeuft = true
-    bereiteMetronomVor()
     const ms = alsMs(plan, tempoVon(s, teil.name) * (aufgabe.anteil ?? 1))
     const laenge = (p: number) => (p + 1 < anfaenge.length ? anfaenge[p + 1]! : plan.laenge) - anfaenge[p]!
     const anfaenge: number[] = []

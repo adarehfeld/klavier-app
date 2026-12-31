@@ -14,7 +14,6 @@ import { aendere, liesNoten, loescheStueck, stueck } from '../stuecke'
 import { angabenfelder } from './angaben'
 import { bearbeiter } from './bearbeiter'
 import { bibliothek } from './bibliothek'
-import { metronom } from './metronom'
 import { uebung } from './uebung'
 
 const LINIE = 1.75
@@ -153,7 +152,6 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
       punkt('Test: Noten warten, nur rechts', () => { weckeKlang(); return zeige(uebung(id, { art: 'warten', hand: 'rechts' }, notenblatt(id, zurueck))) }),
       punkt('Test: Tempo 60 %', () => { weckeKlang(); return zeige(uebung(id, { art: 'tempo', anteil: 0.6 }, notenblatt(id, zurueck))) }),
       punkt('Fingersatz und Noten ändern', () => zeige(bearbeiter(id, 'alles'))),
-      punkt('Metronom', () => { weckeKlang(); return zeige(metronom(notenblatt(id, zurueck))) }),
       punkt('Angaben', () => zeige(angaben(id, notenblatt(id, zurueck)))),
       punkt('Löschen', async () => { if (await frage(`„${s.titel}“ löschen? Auch Fingersätze und Fortschritt gehen verloren.`, 'Löschen', 'Abbrechen')) { await loescheStueck(id); void zeige(bibliothek) } }),
       punkt('Beenden', () => zeige(zurueck)),
