@@ -4,8 +4,20 @@ let ton: AudioContext | undefined
 
 /** Muss einmal direkt nach einem Tippen aufgerufen werden, sonst bleibt iPadOS stumm. */
 export function weckeKlang(): void {
-  ton ??= new AudioContext()
-  if (ton.state !== 'running') void ton.resume().catch(() => {})
+  if (!ton) {
+    // Auch hörbar, wenn das iPad auf lautlos steht
+    const sitzung = (navigator as { audioSession?: { type: string } }).audioSession
+    if (sitzung) sitzung.type = 'playback'
+    ton = new AudioContext()
+    // iPadOS schickt den Klang von selbst in den Kopfhörer oder den Lautsprecher. Beim Umstecken kann er anhalten.
+    ton.onstatechange = laeufWeiter
+    document.addEventListener('visibilitychange', laeufWeiter)
+    navigator.mediaDevices?.addEventListener?.('devicechange', laeufWeiter)
+  }
+  laeufWeiter()
+}
+function laeufWeiter(): void {
+  if (ton && ton.state !== 'running' && ton.state !== 'closed' && !document.hidden) void ton.resume().catch(() => {})
 }
 
 /** Rechnet eine Zeit von performance.now() in die Uhr der Tonausgabe um. */

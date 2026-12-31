@@ -2,7 +2,7 @@
 
 import type { Ergebnis } from '../kern/bewerten'
 import { Folger } from '../kern/folgen'
-import { liesXml, takteVon } from '../kern/partitur'
+import { liesXml, takteVon, teileVon } from '../kern/partitur'
 import { baueSpielplan } from '../kern/spielplan'
 import { bildeBloecke, blaettere, type Haelften } from '../kern/umblaettern'
 import { WERTE_HOEREN } from '../kern/werte'
@@ -31,7 +31,8 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
   const unten = el('div', { className: 'haelfte' })
   const flaeche = el('main', {}, oben, unten)
   const links = el('div', { className: 'neben' })
-  rahmen.append(el('header', {}, links, pausezeichen(() => void menue())), flaeche)
+  const fuss = el('footer', { hidden: true })
+  rahmen.append(el('header', {}, links, pausezeichen(() => void menue())), flaeche, fuss)
 
   let zeilen: Zeile[] = []
   let bloecke: number[][] = [[]]
@@ -71,12 +72,23 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
   /** Das Stück des Werks, das jetzt dran ist, als Schritt im Spielplan */
   let start = 0
   let ergebnis: Ergebnis | undefined
+  let gespielterTeil = 0
   const gedrueckt = new Set<number>()
   let stille = 0
 
   const maleLinks = () => {
-    if (ergebnis) links.replaceChildren(knopf('Weiter', vonVorn, 'haupt'))
-    else links.textContent = pianoHinweis()
+    links.textContent = ergebnis ? '' : pianoHinweis()
+    fuss.hidden = !ergebnis
+    flaeche.style.transform = ''
+    if (!ergebnis) return
+    const dran = plan.schritte[start]!
+    const name = dran.teil !== gespielterTeil ? teileVon(xml)[dran.teil]!.name : ''
+    fuss.replaceChildren(knopf(name ? `Weiter mit Nr. ${name}` : 'Weiter', vonVorn, 'haupt'))
+    // Der Knopf darf keine Noten verdecken. Reicht der Platz nicht, rücken die Noten etwas zusammen.
+    const oberkante = flaeche.getBoundingClientRect().top
+    const tief = Math.max(0, ...[...flaeche.querySelectorAll('.zeile')].map((z) => z.getBoundingClientRect().bottom)) - oberkante
+    const platz = fuss.getBoundingClientRect().top - oberkante - 12
+    if (tief > platz) flaeche.style.transform = `scale(${platz / tief})`
   }
   const vonVorn = () => {
     ergebnis = undefined
@@ -91,7 +103,8 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
     if (folger.gespielt.length < 4) { folger = new Folger(plan, start); return }
     ergebnis = folger.werteAus()
     // Nach dem Schluss eines Stücks ist das nächste dran, nach einem Abbruch dasselbe
-    const hier = plan.schritte[folger.stelle]!.teil + (folger.amEnde ? 1 : 0)
+    gespielterTeil = plan.schritte[folger.stelle]!.teil
+    const hier = gespielterTeil + (folger.amEnde ? 1 : 0)
     start = Math.max(0, plan.schritte.findIndex((s) => s.teil === hier))
     zeigeFehler(zeilen, new Map([...ergebnis.fehler].map(([t, f]) => [taktIds[t]!, f.noten])))
     const erster = Math.min(...ergebnis.fehler.keys())
@@ -126,7 +139,7 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
   flaeche.onclick = (e) => {
     if (folger.gespielt.length && !ergebnis) return
     const ziel = Math.floor((stand[0] ?? 0) / 2) + (e.clientX < innerWidth / 4 ? -1 : 1)
-    if (ziel >= 0 && ziel * 2 < bloecke.length) zeigeSeite(ziel)
+    if (ziel >= 0 && ziel * 2 < bloecke.length) { zeigeSeite(ziel); maleLinks() }
   }
   const menue = () => {
     const d = el('dialog', { className: 'menue' })

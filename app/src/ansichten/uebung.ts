@@ -7,7 +7,7 @@ import { baueSpielplan, notenname, schlag, type Hand } from '../kern/spielplan'
 import { Warten } from '../kern/warten'
 import { WERTE_HOEREN as W } from '../kern/werte'
 import { schlage } from '../klang'
-import { beiVerbindung, hoere, pianoDa, pianoHinweis, spieleVor, verbindePiano } from '../klavier'
+import { beiVerbindung, hoere, pianoDa, pianoHinweis, verbindePiano } from '../klavier'
 import { bleibWach, el, fehlertext, knopf, pausezeichen, zeige } from '../oberflaeche'
 import { faerbe, loescheFehler, setze, zeigeFehler, zeigeStelle, type Zeile } from '../satz'
 import { liesNoten, stueck, tempoVon } from '../stuecke'
@@ -96,7 +96,6 @@ export const uebung = (id: string, aufgabe: Aufgabe, zurueck: Ansicht): Ansicht 
       if (!a.hilfe) return
       const namen = gesucht.map((t) => notenname(nachKennung(xml, t.ids[0]!)!))
       hilfe.textContent = namen.join('  ')
-      for (const t of gesucht) spieleVor(t.hoehe, 900)
       return
     }
     loescheFehler(zeilen)

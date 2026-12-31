@@ -10,6 +10,9 @@ import { angabenfelder } from './angaben'
 import { bearbeiter } from './bearbeiter'
 import { bibliothek } from './bibliothek'
 
+/** Damit öffnet sich gleich die Dateiauswahl ohne Fotos. Der letzte Eintrag lässt auch Endungen zu, die das iPad nicht kennt. */
+const NOTENDATEIEN = 'application/pdf,.pdf,.musicxml,.mxl,.xml,application/octet-stream'
+
 /** Bis zu so vielen Seiten sind alle vorausgewählt */
 const ALLE_BIS = 4
 
@@ -25,8 +28,9 @@ export async function neuesStueck(rahmen: HTMLElement): Promise<() => void> {
   let weg = false
   const schliesse = () => { weg = true; void pdf?.loadingTask.destroy(); pdf = undefined }
 
+  const leer = () => { meldung.textContent = 'Es kam keine Datei an. Liegt sie in iCloud, lädt das iPad sie vielleicht noch. Wähle sie dann noch einmal.' }
   const nimm = async (datei: File) => {
-    meldung.textContent = ''
+    meldung.textContent = 'Öffne …'
     try {
       const anfang = new TextDecoder('latin1').decode(await datei.slice(0, 1024).arrayBuffer())
       if (anfang.includes('%PDF')) await nimmPdf(datei)
@@ -54,7 +58,8 @@ export async function neuesStueck(rahmen: HTMLElement): Promise<() => void> {
           meldung.textContent = ''
           await nimmPdf(datei)
         } catch (f) { meldung.textContent = f instanceof SyntaxError ? 'Das ist nicht die Zugangsdatei' : fehlertext(f) }
-      }, 'haupt', '.json,application/json'))
+      }, 'haupt', '.json,application/json', leer))
+      meldung.textContent = ''
       return
     }
     meldung.textContent = 'Öffne …'
@@ -103,7 +108,7 @@ export async function neuesStueck(rahmen: HTMLElement): Promise<() => void> {
       void zeige(umwandlungsstand(s.id))
     } catch (f) { inhalt.replaceChildren(waehler()); meldung.textContent = fehlertext(f) }
   }
-  const waehler = () => el('div', {}, el('p', { textContent: 'Henle-PDF oder MusicXML' }), dateiKnopf('Datei wählen', nimm, 'haupt'))
+  const waehler = () => el('div', {}, el('p', { textContent: 'Henle-PDF oder MusicXML' }), dateiKnopf('Datei wählen', nimm, 'haupt', NOTENDATEIEN, leer))
   inhalt.append(waehler())
   rahmen.append(el('h1', { textContent: 'Neues Stück' }), inhalt, meldung, el('footer', {}, knopf('Zurück', () => zeige(bibliothek))))
   return schliesse

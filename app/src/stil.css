@@ -98,6 +98,8 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .notenblatt header button { min-height: 48px; }
 .pause { width: 48px; min-height: 48px; padding: 0; border: 0; }
 .notenblatt main { flex: 1; touch-action: manipulation; }
+.notenblatt main { transform-origin: top center; }
+.notenblatt > footer { position: fixed; left: 0; right: 0; bottom: 0; padding: 0 48px 32px; display: flex; justify-content: flex-end; }
 .haelfte { overflow: hidden; padding: 0 48px; }
 .haelfte .zeile { margin-bottom: 10px; }
 .heftkopf { text-align: center; padding-bottom: 18px; }
@@ -106,7 +108,7 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 
 .uebung main { padding: 24px 48px 0; }
 .uebung main .zeile { margin-bottom: 56px; }
-.uebung footer { height: 130px; padding: 0 48px 40px; display: flex; align-items: flex-end; justify-content: space-between; }
+.notenblatt.uebung > footer { position: static; height: 130px; padding: 0 48px 40px; display: flex; align-items: flex-end; justify-content: space-between; }
 .uebung .hilfe { font-size: 44px; line-height: 54px; color: var(--fehler); }
 
 .bearbeiter header { position: sticky; top: 0; z-index: 1; background: var(--papier); display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 24px 48px 14px; }

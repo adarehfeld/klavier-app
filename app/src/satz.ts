@@ -194,8 +194,12 @@ export function zeigeFehler(zeilen: Zeile[], fehler: Map<string, Set<string>>): 
       for (const [k, v] of Object.entries({ x: t.links, y, width: t.rechts - t.links, height, class: klasse })) r.setAttribute(k, String(v))
       z.bild.querySelector('g.system')!.before(r)
     }
-    form(t.oben - 480, t.unten - t.oben + 750, 'fehlertakt')
-    form(t.oben - 540, 70, 'fehlerstrich')
+    // Steht über dem Takt ein Tempo, kommt der Strich darüber, aber nicht über den Bildrand
+    const tempo = z.bild.querySelector<SVGGElement>(`[id="${t.id}"] g.tempo`)?.getBBox()
+    const rand = Number(z.bild.getAttribute('viewBox')!.split(' ')[1])
+    const oben = tempo?.height ? Math.max(rand, Math.min(t.oben - 540, tempo.y - 90)) : t.oben - 540
+    form(oben + 60, t.unten + 270 - oben - 60, 'fehlertakt')
+    form(oben, 70, 'fehlerstrich')
     faerbe([z], noten)
   }
 }

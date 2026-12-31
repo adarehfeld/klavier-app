@@ -9,13 +9,32 @@ export function el<K extends keyof HTMLElementTagNameMap>(name: K, eigenschaften
 export const knopf = (text: string, tun: () => unknown, klasse = ''): HTMLButtonElement =>
   el('button', { textContent: text, className: klasse, type: 'button', onclick: () => void tun() })
 
-export function dateiKnopf(text: string, tun: (datei: File) => unknown, klasse = '', accept = ''): HTMLLabelElement {
+/**
+ * Knopf zum Wählen einer Datei. `leer` wird gerufen, wenn das Fenster ohne Datei zugeht.
+ * Auf dem iPad kam die erste Auswahl nicht immer an. Deshalb schaut die App auch selbst nach, statt nur auf die Meldung
+ * des Browsers zu warten, und leert das Feld erst vor der nächsten Auswahl, damit die Datei beim Lesen nicht verschwindet.
+ */
+export function dateiKnopf(text: string, tun: (datei: File) => unknown, klasse = '', accept = '', leer?: () => void): HTMLLabelElement {
   const feld = el('input', { type: 'file', accept })
-  feld.onchange = () => {
+  let uhr = 0
+  const schau = () => {
     const datei = feld.files?.[0]
-    if (datei) void tun(datei)
-    feld.value = ''
+    if (!datei) return
+    clearInterval(uhr)
+    if (genommen === datei) return
+    genommen = datei
+    void tun(datei)
   }
+  let genommen: File | undefined
+  feld.onclick = () => {
+    feld.value = ''
+    genommen = undefined
+    clearInterval(uhr)
+    uhr = window.setInterval(() => { if (feld.isConnected) schau(); else clearInterval(uhr) }, 400)
+  }
+  feld.onchange = feld.oninput = schau
+  // Kurz warten: Vielleicht kommt die Datei noch
+  feld.addEventListener('cancel', () => setTimeout(() => { if (!feld.files?.length) leer?.() }, 1000))
   return el('label', { className: `knopf ${klasse}` }, text, feld)
 }
 
