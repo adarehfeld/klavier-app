@@ -199,6 +199,27 @@ export function entferneLeere(note: Element): void {
 }
 
 /** Nummern wie im Druck: Ein Auftakt zählt nicht, ein durch Wiederholung geteilter Takt zählt einmal. */
+/** Ein Werk kann aus mehreren Stücken bestehen. Am ersten Takt jedes Stücks steht dann sein Name, zum Beispiel teil="2a". */
+export interface Teil { name: string; von: number; bis: number }
+export function teileVon(xml: Document): Teil[] {
+  const takte = takteVon(xml)
+  const anfaenge = takte.flatMap((t, i) => (i === 0 || t.hasAttribute('teil') ? [i] : []))
+  return anfaenge.map((von, k) => ({ name: takte[von]!.getAttribute('teil') ?? '', von, bis: (anfaenge[k + 1] ?? takte.length) - 1 }))
+}
+/** Gibt jedem Stück einen eindeutigen Namen. Ein einzelnes Stück braucht keinen. */
+export function benenneTeile(xml: Document): void {
+  const takte = takteVon(xml)
+  const teile = teileVon(xml)
+  if (teile.length < 2) { takte[0]?.removeAttribute('teil'); return }
+  const da = new Set<string>()
+  teile.forEach((t, i) => {
+    let name = t.name || String(i + 1)
+    for (let n = i + 1; da.has(name); n++) name = String(n)
+    da.add(name)
+    takte[t.von]!.setAttribute('teil', name)
+  })
+}
+
 export function numeriere(xml: Document): void {
   const u = umstaende(xml)
   const takte = takteVon(xml)
@@ -209,9 +230,13 @@ export function numeriere(xml: Document): void {
       && (kinder(vor, 'barline').some((b) => kind(b, 'repeat')) || kinder(takte[i]!, 'barline').some((b) => kind(b, 'repeat')))
       && takte[i - 1]!.getAttribute('implicit') !== 'yes'
   }
-  let nr = takte.length > 1 && laenge[0]! > 0 && laenge[0]! < u.get(takte[0]!)!.soll ? -1 : 0
+  const anfaenge = new Map(teileVon(xml).map((t) => [t.von, t]))
+  let nr = 0
   takte.forEach((t, i) => {
-    const zusatz = geteilt(i)
+    const teil = anfaenge.get(i)
+    // Jedes Stück zählt von vorn, ein Auftakt ist Takt 0
+    if (teil) nr = teil.bis > teil.von && laenge[i]! > 0 && laenge[i]! < u.get(t)!.soll ? -1 : 0
+    const zusatz = !teil && geteilt(i)
     if (!zusatz) nr++
     t.setAttribute('number', zusatz ? `${nr}b` : String(nr))
     if (zusatz || nr === 0) t.setAttribute('implicit', 'yes')

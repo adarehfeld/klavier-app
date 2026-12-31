@@ -44,7 +44,7 @@ describe('Spielreihenfolge', () => {
 })
 
 const plan = () => baueSpielplan(lade('abendgang'))
-const schritt = (hoehen: number[], folge: number, zeit: number, erlaubt: number[] = []): Schritt => ({ zeit, takt: folge, folge, erlaubt, fermate: false, toene: hoehen.map((hoehe) => ({ hoehe, ids: [`${folge}-${hoehe}`], hand: 'rechts', dauer: 48 })) })
+const schritt = (hoehen: number[], folge: number, zeit: number, erlaubt: number[] = []): Schritt => ({ zeit, takt: folge, folge, teil: 0, erlaubt, fermate: false, toene: hoehen.map((hoehe) => ({ hoehe, ids: [`${folge}-${hoehe}`], hand: 'rechts', dauer: 48 })) })
 
 describe('Noten warten', () => {
   it('geht fehlerfrei bis zum Ende', () => {

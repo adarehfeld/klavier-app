@@ -2,7 +2,7 @@
 
 import { ausschnitt } from '../kern/ausschnitt'
 import { alsMs, bewerteTempo, type Gespielt } from '../kern/bewerten'
-import { liesXml, nachKennung, takteVon } from '../kern/partitur'
+import { liesXml, nachKennung, takteVon, teileVon } from '../kern/partitur'
 import { baueSpielplan, notenname, schlag, type Hand } from '../kern/spielplan'
 import { Warten } from '../kern/warten'
 import { WERTE_HOEREN as W } from '../kern/werte'
@@ -10,7 +10,7 @@ import { schlage } from '../klang'
 import { beiVerbindung, hoere, pianoDa, pianoHinweis, spieleVor, verbindePiano } from '../klavier'
 import { bleibWach, el, fehlertext, knopf, pausezeichen, zeige } from '../oberflaeche'
 import { faerbe, loescheFehler, setze, zeigeFehler, zeigeStelle, type Zeile } from '../satz'
-import { liesNoten, stueck } from '../stuecke'
+import { liesNoten, stueck, tempoVon } from '../stuecke'
 
 /** Beim Erarbeiten sind die Noten größer, etwa 2 Takte pro Zeile */
 const LINIE = 2.3
@@ -28,15 +28,18 @@ export const uebung = (id: string, aufgabe: Aufgabe, zurueck: Ansicht): Ansicht 
   const alle = takteVon(xml)
   const von = aufgabe.von ?? 0
   // Ein Auftakt zählt nicht als eigener Takt, ein einzelner Resttakt kommt noch mit
-  let bis = Math.min(alle.length - 1, von + TAKTE - 1 + (von === 0 && alle[0]!.getAttribute('number') === '0' ? 1 : 0))
-  if (bis === alle.length - 2) bis++
+  // Eine Übung bleibt immer in einem Stück des Werks
+  const teil = teileVon(xml).find((t) => von >= t.von && von <= t.bis)!
+  const auftakt = von === teil.von && alle[von]!.getAttribute('number') === '0' ? 1 : 0
+  let bis = Math.min(teil.bis, von + TAKTE - 1 + auftakt)
+  if (bis === teil.bis - 1) bis++
   const plan = baueSpielplan(xml, { von, bis, hand: aufgabe.hand })
   const taktIds = alle.map((t) => t.getAttribute('id')!)
 
   rahmen.classList.add('notenblatt', 'uebung')
   const nr = (i: number) => alle[i]!.getAttribute('number') ?? ''
   // Der Auftakt heißt in der Datei 0, im Heft hat er keine Nummer
-  const wo = `Takte ${nr(von) === '0' ? '1' : nr(von)}–${nr(bis)}${aufgabe.hand ? (aufgabe.hand === 'rechts' ? ', rechte Hand' : ', linke Hand') : ''}`
+  const wo = `${teil.name ? `Nr. ${teil.name}, ` : ''}Takte ${nr(von) === '0' ? '1' : nr(von)}–${nr(bis)}${aufgabe.hand ? (aufgabe.hand === 'rechts' ? ', rechte Hand' : ', linke Hand') : ''}`
   const links = el('div', { className: 'neben' })
   const flaeche = el('main')
   const hilfe = el('div', { className: 'hilfe' })
@@ -110,7 +113,7 @@ export const uebung = (id: string, aufgabe: Aufgabe, zurueck: Ansicht): Ansicht 
   // Tempotraining --------------------------------------------------------------
   const zaehleEin = () => {
     laeuft = true
-    const ms = alsMs(plan, s.tempo * (aufgabe.anteil ?? 1))
+    const ms = alsMs(plan, tempoVon(s, teil.name) * (aufgabe.anteil ?? 1))
     const laenge = (p: number) => (p + 1 < anfaenge.length ? anfaenge[p + 1]! : plan.laenge) - anfaenge[p]!
     const anfaenge: number[] = []
     let zeit = 0
@@ -169,7 +172,6 @@ export const uebung = (id: string, aufgabe: Aufgabe, zurueck: Ansicht): Ansicht 
   void verbindePiano()
   try {
     const teil = ausschnitt(xml, von, bis)
-    const auftakt = von === 0 && nr(0) === '0' ? 1 : 0
     const umbrueche = taktIds.slice(von, bis + 1).filter((_, i) => i > auftakt && (i - auftakt) % JE_ZEILE === 0)
     zeilen = await setze(teil, { breite: flaeche.clientWidth - 96, linie: LINIE, umbrueche })
   } catch (f) { flaeche.append(el('p', { textContent: fehlertext(f) })) }

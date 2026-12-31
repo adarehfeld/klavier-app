@@ -1,6 +1,6 @@
 /** Dateien einlesen: MusicXML, gepacktes MusicXML und die einzelnen Seiten vom Backend. */
 
-import { ende, kind, kinder, liesXml, neu, numeriere, setzeKind, setzeZusammen, system, takteVon, text, umstaende, vergibKennungen, VIERTEL, zerlege, type Stimme } from './partitur'
+import { benenneTeile, ende, kind, kinder, liesXml, neu, numeriere, setzeKind, setzeZusammen, system, takteVon, text, umstaende, vergibKennungen, VIERTEL, zerlege, type Stimme } from './partitur'
 
 /** Holt die Notendatei aus einem .mxl, das ist ein ZIP-Archiv. */
 export async function entpacke(daten: ArrayBuffer): Promise<string> {
@@ -142,7 +142,10 @@ export function fuegeSeitenZusammen(seiten: string[]): { xml: Document; takte: s
     const s = liesXml(roh)
     setzeTeilung(s)
     const stand = laufend(xml)
+    const zuEnde = !!kinder(takteVon(xml).at(-1)!, 'barline').find((b) => text(b, 'bar-style') === 'light-heavy')
     const neue = takteVon(s).map((t) => part.appendChild(xml.importNode(t, true)) as Element)
+    // Ob oben auf der Seite ein neues Stück beginnt, zeigt manchmal erst der Schluss der Seite davor
+    if (zuEnde && neue[0]?.hasAttribute('teil-vielleicht')) neue[0].setAttribute('teil', neue[0].getAttribute('teil-vielleicht')!)
     const a = kind(neue[0], 'attributes')
     if (a) {
       // Jede Seite wiederholt Schlüssel und Tonart. Das gehört nur in die Noten, wenn sich etwas ändert.
@@ -155,6 +158,7 @@ export function fuegeSeitenZusammen(seiten: string[]): { xml: Document; takte: s
     }
     jeSeite.push(neue)
   }
+  if (!takteVon(xml)[0]!.hasAttribute('teil')) takteVon(xml)[0]!.setAttribute('teil', takteVon(xml)[0]!.getAttribute('teil-vielleicht') ?? '')
   bereiteAuf(xml)
   return { xml, takte: jeSeite.map((s) => s.map((t) => t.getAttribute('id')!)) }
 }
@@ -190,6 +194,8 @@ export function bereiteAuf(xml: Document): void {
     for (const s of z.stimmen) schliesseLuecken(s, u.get(t)!.soll)
     setzeZusammen(t, z)
   }
+  for (const t of takteVon(xml)) t.removeAttribute('teil-vielleicht')
+  benenneTeile(xml)
   vergibKennungen(xml)
   numeriere(xml)
 }
@@ -203,13 +209,12 @@ export function liesMusicXml(roh: string): Document {
   return xml
 }
 
-export interface Angaben { titel: string; komponist: string; tempo?: number }
+export interface Angaben { titel: string; komponist: string }
 
 export function angabenAusXml(xml: Document): Angaben {
   const inhalt = (name: string) => xml.getElementsByTagName(name)[0]?.textContent?.trim() ?? ''
   const komponist = [...xml.getElementsByTagName('creator')].find((c) => (c.getAttribute('type') ?? 'composer') === 'composer')?.textContent?.trim() ?? ''
-  const tempo = Number([...xml.getElementsByTagName('sound')].find((s) => s.hasAttribute('tempo'))?.getAttribute('tempo'))
-  return { titel: inhalt('work-title') || inhalt('movement-title'), komponist, tempo: tempo || undefined }
+  return { titel: inhalt('work-title') || inhalt('movement-title'), komponist }
 }
 
 /** „Bach-Menuet BWV Anhang 114-piano.pdf“ wird zu Bach und Menuet BWV Anhang 114. */

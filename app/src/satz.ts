@@ -1,7 +1,8 @@
 /** Notensatz mit Verovio. Jede Notenzeile wird ein eigenes Bild, damit die App sie frei anordnen kann. */
 
 import type { VerovioToolkit } from 'verovio/esm'
-import { neu, schreibXml, takteVon } from './kern/partitur'
+import { ausschnitt } from './kern/ausschnitt'
+import { neu, schreibXml, takteVon, teileVon } from './kern/partitur'
 
 let werkzeug: Promise<VerovioToolkit> | undefined
 
@@ -28,13 +29,24 @@ export interface SatzWunsch {
   umbrueche?: string[]
 }
 
-export async function setze(xml: Document, { breite, linie, umbrueche }: SatzWunsch): Promise<Zeile[]> {
+/** Jedes Stück eines Werks beginnt mit einer neuen Zeile, mit Taktart und Schlüssel. */
+export async function setze(xml: Document, wunsch: SatzWunsch): Promise<Zeile[]> {
+  const teile = teileVon(xml)
+  if (teile.length < 2) return setzeStueck(xml, wunsch)
+  const zeilen: Zeile[] = []
+  for (const t of teile) zeilen.push(...await setzeStueck(ausschnitt(xml, t.von, t.bis, false), wunsch, t.name))
+  return zeilen
+}
+
+async function setzeStueck(xml: Document, { breite, linie, umbrueche }: SatzWunsch, name = ''): Promise<Zeile[]> {
   const vrv = await ladeVerovio()
   const scale = ((linie * MM) / 18) * 100
   let quelle = xml
   if (umbrueche) {
     quelle = xml.cloneNode(true) as Document
-    for (const t of takteVon(quelle)) if (umbrueche.includes(t.getAttribute('id')!) && t.previousElementSibling) t.prepend(neu(quelle, 'print', '', { 'new-system': 'yes' }))
+    // Auch am ersten Takt: Ganz ohne Umbruch würde Verovio selbst umbrechen
+    const erster = takteVon(quelle)[0]
+    for (const t of takteVon(quelle)) if (t === erster || umbrueche.includes(t.getAttribute('id')!)) t.prepend(neu(quelle, 'print', '', { 'new-system': 'yes' }))
   }
   vrv.setOptions({
     pageWidth: Math.round((breite * 100) / scale), pageHeight: 60000, adjustPageHeight: true, scale,
@@ -53,10 +65,12 @@ export async function setze(xml: Document, { breite, linie, umbrueche }: SatzWun
     const zeilen: Zeile[] = []
     for (let seite = 1; seite <= vrv.getPageCount(); seite++) {
       buehne.innerHTML = vrv.renderToSVG(seite)
+      nimmSchrift(buehne)
       const defs = new Map([...buehne.querySelectorAll('defs > *')].map((d) => [d.id, d]))
       for (const g of buehne.querySelectorAll('.placeholder, .pageMilestone')) g.remove()
       const gemessen = [...buehne.querySelectorAll<SVGGElement>('g.system')].map((g) => {
         richteNummerAus(g, nummern)
+        if (name && !zeilen.length && g === buehne.querySelector('g.system')) schreibeName(g, name)
         return { g, box: g.getBBox(), takte: misseTakte(g) }
       })
       for (const { g, box, takte } of gemessen) {
@@ -81,6 +95,15 @@ export async function setze(xml: Document, { breite, linie, umbrueche }: SatzWun
   }
 }
 
+/** Das Notenzeichen in „♩ = 96“ ist Text und braucht Verovios Schrift. Sie steckt im ersten Bild, das sie benutzt, und kommt einmal in die Seite. */
+function nimmSchrift(buehne: Element): void {
+  for (const s of buehne.querySelectorAll('style')) {
+    if (!s.textContent?.includes('@font-face')) continue
+    if (!document.getElementById('notenschrift')) document.head.append(Object.assign(document.createElement('style'), { id: 'notenschrift', textContent: s.textContent }))
+    s.remove()
+  }
+}
+
 /** Taktnummern stehen linksbündig über dem Zeilenanfang, nie am ersten Takt des Stücks. */
 function richteNummerAus(g: Element, nummern: Map<string, string>): void {
   const nr = [...g.querySelectorAll('g.mNum')]
@@ -92,6 +115,15 @@ function richteNummerAus(g: Element, nummern: Map<string, string>): void {
     text.setAttribute('x', '0')
     text.setAttribute('text-anchor', 'start')
   })
+}
+
+/** Der Name des Stücks steht über dem Zeilenanfang, wo sonst die Taktnummer stünde. */
+function schreibeName(g: SVGGElement, name: string): void {
+  const t = document.createElementNS(SVG, 'text')
+  const oben = Math.min(...misseTakte(g).map((x) => x.oben))
+  for (const [k, v] of Object.entries({ x: -220, y: oben - 480, 'font-size': 560, class: 'stueckname' })) t.setAttribute(k, String(v))
+  t.textContent = name
+  g.append(t)
 }
 
 function misseTakte(g: Element): TaktLage[] {

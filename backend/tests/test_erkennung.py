@@ -5,14 +5,16 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from erkennung.fingersatz import berichtige_verzierungen, trage_ein, trage_fermaten_ein
+from erkennung.kopf import Kopf, Tempo, _gleichheitszeichen, _note_links, trage_koepfe_ein
 from erkennung.notenorte import NotenOrt, ordne_zu
 from erkennung.pruefung import pruefe
-from erkennung.zeichen import Fermate, Notensystem, Zickzack, Ziffern
+from erkennung.zeichen import Fermate, Notensystem, Zickzack, Ziffern, entferne_kleine, finde_systeme, tinte
 from erkennung.takte import finde_takte
 
 SYSTEME = [Notensystem(0, 1000, 100, 140, 10), Notensystem(0, 1000, 300, 340, 10)]
@@ -105,6 +107,51 @@ class Taktlaenge(unittest.TestCase):
 
     def test_auftakt_ist_kein_fehler(self) -> None:
         self.assertEqual(pruefe(stueck(note("E4", 1), note("G2", 1, 2), 1)), {})
+
+
+class Zeilenkopf(unittest.TestCase):
+    def test_kleine_systeme_verschwinden(self) -> None:
+        bild = np.full((900, 1600), 255, np.uint8)
+        for oben, links, rechts, u in ((100, 600, 1000, 14), (300, 100, 1500, 20), (500, 100, 1500, 20)):
+            for k in range(5):
+                bild[oben + k * u : oben + k * u + 2, links:rechts] = 0
+        cv2.circle(bild, (700, 128), 7, 0, -1)
+        sauber, kleine = entferne_kleine(bild)
+        self.assertEqual(len(kleine), 1)
+        self.assertTrue((sauber[80:180] == 255).all())
+        self.assertTrue((sauber[290:] == bild[290:]).all())
+        self.assertEqual([round(s.oben) for s in finde_systeme(tinte(bild))], [300, 500])
+
+    def note(self, hohl: bool, fahne: bool, punkt: bool) -> tuple:
+        u, feld = 26, np.zeros((160, 300), np.uint8)
+        cv2.ellipse(feld, (100, 110), (15, 11), -20, 0, 360, 1, 4 if hohl else -1)
+        feld[45:110, 111:115] = 1
+        if fahne:
+            cv2.line(feld, (113, 47), (130, 80), 1, 5)
+        if punkt:
+            cv2.circle(feld, (128, 110), 4, 1, -1)
+        feld[95:100, 150:178] = feld[106:111, 150:178] = 1
+        gleich = _gleichheitszeichen(feld, u)
+        self.assertIsNotNone(gleich)
+        return _note_links(feld, gleich, u)[:2]
+
+    def test_notenwert_im_tempo(self) -> None:
+        self.assertEqual(self.note(False, False, False), ("quarter", False))
+        self.assertEqual(self.note(True, False, False), ("half", False))
+        self.assertEqual(self.note(False, True, False), ("eighth", False))
+        self.assertEqual(self.note(False, False, True), ("quarter", True))
+
+    def test_neues_stueck(self) -> None:
+        m = '<measure><print new-system="yes"/>{}</measure><measure><barline><bar-style>{}</bar-style></barline></measure>'
+        def baum() -> ET.ElementTree:
+            return ET.ElementTree(ET.fromstring(f"<part>{m.format('<note/>', 'heavy-heavy')}{m.format('<note/>', 'light-heavy')}{m.format('<note/>', '')}</part>"))
+        b = baum()
+        trage_koepfe_ein(b, [Kopf(0, "2", "a", Tempo(96, "quarter", True), klein_davor=True), Kopf(1, "", "b", klein_davor=True), Kopf(2, "3", eingerueckt=True)])
+        self.assertEqual([t.get("teil") for t in b.iter("measure")], ["2a", None, "2b", None, "3", None])
+        self.assertEqual(b.find(".//sound").get("tempo"), "144")
+        b = baum()
+        trage_koepfe_ein(b, [Kopf(0, "4", eingerueckt=True), Kopf(1), Kopf(2)])
+        self.assertEqual([(t.get("teil"), t.get("teil-vielleicht")) for t in b.iter("measure")][:3], [(None, "4"), (None, None), (None, None)])
 
 
 if __name__ == "__main__":

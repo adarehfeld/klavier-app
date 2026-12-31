@@ -1,7 +1,7 @@
 /** Aus den Noten wird eine Liste: Was erklingt wann, Wiederholungen und Sprünge schon aufgelöst. */
 
 import { hoehe } from './bearbeiten'
-import { istPause, kind, kinder, system, takteVon, text, umstaende, VIERTEL, zerlege, type Umstaende } from './partitur'
+import { teileVon, istPause, kind, kinder, system, takteVon, text, umstaende, VIERTEL, zerlege, type Umstaende } from './partitur'
 
 export type Hand = 'rechts' | 'links'
 export interface SollTon { hoehe: number; ids: string[]; hand: Hand; dauer: number }
@@ -12,6 +12,8 @@ export interface Schritt {
   takt: number
   /** Stelle in der Spielfolge, ab 0 */
   folge: number
+  /** Welches Stück des Werks, ab 0 */
+  teil: number
   toene: SollTon[]
   /** Nachbartöne und Vorschläge, die hier kein Fehler sind */
   erlaubt: number[]
@@ -50,9 +52,12 @@ function infos(takte: Element[]): TaktInfo[] {
   })
 }
 
-/** In welcher Reihenfolge werden die Takte gespielt? */
+/** In welcher Reihenfolge werden die Takte gespielt? Wiederholungen gelten nur innerhalb eines Stücks. */
 export function spielfolge(xml: Document): number[] {
-  const t = infos(takteVon(xml))
+  const alle = takteVon(xml)
+  return teileVon(xml).flatMap((t) => folgeImTeil(infos(alle.slice(t.von, t.bis + 1))).map((i) => i + t.von))
+}
+function folgeImTeil(t: TaktInfo[]): number[] {
   const folge: number[] = []
   let i = 0
   let start = 0
@@ -98,6 +103,7 @@ export function baueSpielplan(xml: Document, wunsch: { von?: number; bis?: numbe
   const gehalten = new Map<string, SollTon>()
   const rubato = new Set<number>()
   takte.forEach((t, i) => { if (/\b(rit|rall|ritard|rallent|ritenuto|accel|rubato)/i.test([...t.getElementsByTagName('words')].map((w) => w.textContent ?? '').join(' '))) rubato.add(i) })
+  const teile = teileVon(xml)
   let anfang = 0
   folge.forEach((nr, stelle) => {
     const takt = takte[nr]!
@@ -106,7 +112,7 @@ export function baueSpielplan(xml: Document, wunsch: { von?: number; bis?: numbe
     const hier = new Map<number, Schritt>()
     const schritt = (start: number) => {
       let s = hier.get(start)
-      if (!s) hier.set(start, s = { zeit: anfang + start, takt: nr, folge: stelle, toene: [], erlaubt: [], fermate: false })
+      if (!s) hier.set(start, s = { zeit: anfang + start, takt: nr, folge: stelle, teil: teile.findIndex((t) => nr >= t.von && nr <= t.bis), toene: [], erlaubt: [], fermate: false })
       return s
     }
     for (const s of z.stimmen) {

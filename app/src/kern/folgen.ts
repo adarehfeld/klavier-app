@@ -30,8 +30,19 @@ export class Folger {
   #abkuerzung = new Map<number, number>()
   #taktanfang: boolean[]
 
-  constructor(plan: Spielplan) {
+  /** Schlusstakte aller Stücke, ihr Rhythmus zählt nicht */
+  #schluss: Set<number>
+  /** Schritte, mit denen ein Stück endet: Takt und Lage im Takt */
+  #letzte: Set<string>
+  #start: number
+
+  /** `start` ist der Schritt, bei dem ich wahrscheinlich anfange */
+  constructor(plan: Spielplan, start = 0) {
     this.plan = plan
+    this.#start = start
+    const enden = plan.schritte.filter((s, i) => plan.schritte[i + 1]?.teil !== s.teil)
+    this.#schluss = new Set(enden.map((s) => s.takt))
+    this.#letzte = new Set(enden.map((s) => this.#lage(s)))
     const n = plan.schritte.length
     this.#kosten = new Float64Array(n).fill(Infinity)
     this.#benutzt = new Int32Array(n)
@@ -72,7 +83,7 @@ export class Folger {
         wege[s] = { von, art, ton: t }
       }
       if (erster) {
-        const start = s === 0 ? 0 : this.#taktanfang[s] ? 0.7 : 1.5 + Math.min(s, 3)
+        const start = s === this.#start ? 0 : this.#taktanfang[s] ? 0.7 : 1.5 + Math.min(s, 3)
         if (ton >= 0) nimm(start, -1, Art.Richtig, ton, 1 << ton, 0, g.zeit)
         else if (hier.erlaubt.includes(g.hoehe)) nimm(start, -1, Art.Zier, -1, 0, 0, g.zeit)
         else nimm(start + KOSTEN.ersatz, -1, Art.Ersatz, -1, 0, 0, g.zeit)
@@ -128,12 +139,12 @@ export class Folger {
   unterbrochen(): void { this.#pausen.add(this.stelle) }
   #pausen = new Set<number>()
 
-  /** Bin ich beim letzten Schritt des Stücks, egal in welcher Wiederholung? */
+  #lage(s: Schritt): string { return `${s.takt}:${s.zeit - this.plan.schritte.find((x) => x.folge === s.folge)!.zeit}` }
+
+  /** Bin ich beim letzten Schritt eines Stücks, egal in welcher Wiederholung? */
   get amEnde(): boolean {
-    const { schritte } = this.plan
-    const hier = schritte[this.stelle]
-    const letzter = schritte.at(-1)
-    return !!hier && !!letzter && hier.takt === letzter.takt && hier.zeit - schritte.find((s) => s.folge === hier.folge)!.zeit === letzter.zeit - schritte.find((s) => s.folge === letzter.folge)!.zeit
+    const hier = this.plan.schritte[this.stelle]
+    return !!hier && this.#letzte.has(this.#lage(hier))
   }
 
   werteAus(): Ergebnis {
@@ -222,21 +233,21 @@ export class Folger {
 
   /** Vergleicht jeden Abstand mit dem Tempo der Umgebung. Fermaten, Ritardando und Schlusstakt zählen nicht. */
   #rhythmus(zeiten: Map<number, number>, fehler: Map<number, TaktFehler>): number[] {
-    const { schritte, rubato, folge } = this.plan
+    const { schritte, rubato } = this.plan
     const orte = [...zeiten.keys()].sort((a, b) => a - b)
     const abstaende: { i: number; soll: number; ist: number; frei: boolean }[] = []
     for (let k = 1; k < orte.length; k++) {
       const [a, b] = [orte[k - 1]!, orte[k]!]
       const soll = schritte[b]!.zeit - schritte[a]!.zeit
       const dazwischenFermate = schritte.slice(a, b + 1).some((x) => x.fermate)
-      const frei = dazwischenFermate || [...this.#pausen].some((x) => a <= x && x <= b) || rubato.has(schritte[b]!.takt) || rubato.has(schritte[b]!.takt - 1) || schritte[b]!.takt === folge.at(-1)
+      const frei = dazwischenFermate || [...this.#pausen].some((x) => a <= x && x <= b) || rubato.has(schritte[b]!.takt) || rubato.has(schritte[b]!.takt - 1) || this.#schluss.has(schritte[b]!.takt) || schritte[a]!.teil !== schritte[b]!.teil
       if (soll > 0) abstaende.push({ i: b, soll, ist: zeiten.get(b)! - zeiten.get(a)!, frei })
     }
     const ms: number[] = []
     let ausgleich = 0 // Nach einem verspäteten Ton ist der nächste Abstand zu kurz, das ist kein zweiter Fehler
     abstaende.forEach((x, k) => {
       if (x.frei) return
-      const umgebung = abstaende.slice(Math.max(0, k - 6), k + 7).filter((y) => !y.frei)
+      const umgebung = abstaende.slice(Math.max(0, k - 6), k + 7).filter((y) => !y.frei && schritte[y.i]!.teil === schritte[x.i]!.teil)
       if (umgebung.length < 4) return
       const m = median(umgebung.flatMap((y) => Array<number>(Math.max(1, Math.round(y.soll / 24))).fill(y.ist / y.soll)))!
       ms.push(x.ist / x.soll)

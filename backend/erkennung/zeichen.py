@@ -59,32 +59,65 @@ def tinte(grau: np.ndarray) -> np.ndarray:
     return (cv2.threshold(grau, 0, 1, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]).astype(np.uint8)
 
 
-def finde_systeme(schwarz: np.ndarray) -> list[Notensystem]:
-    """Fünf gleich weit entfernte lange waagerechte Linien sind ein Notensystem."""
+def _alle_systeme(schwarz: np.ndarray) -> list[Notensystem]:
+    """Fünf gleich weit entfernte waagerechte Linien sind ein Notensystem, egal wo auf der Seite."""
     breite = schwarz.shape[1]
     # Leicht schräge Linien: kurze waagerechte Stücke suchen, dann pro Zeile zählen
     kern = np.ones((1, max(25, breite // 40)), np.uint8)
     linien = cv2.morphologyEx(schwarz, cv2.MORPH_OPEN, kern)
-    # In schmalen Streifen messen, damit Schräglage nicht verschmiert
-    summe = linien[:, breite // 4 : breite // 2].mean(axis=1)
-    zeilen = np.where(summe > 0.5)[0]
-    if len(zeilen) == 0:
-        return []
-    gruppen = np.split(zeilen, np.where(np.diff(zeilen) > 2)[0] + 1)
-    ys = [float(g.mean()) for g in gruppen]
-    systeme = []
-    i = 0
-    while i + 4 < len(ys):
-        abst = np.diff(ys[i : i + 5])
-        if abst.max() < 1.25 * abst.min():
-            u = float(abst.mean())
-            o, n = int(ys[i]), int(ys[i + 4])
-            spalten = np.where(linien[o - 2 : n + 3].sum(axis=0) >= 4)[0]
-            systeme.append(Notensystem(float(spalten.min()), float(spalten.max()), ys[i], ys[i + 4], u))
+    systeme: list[Notensystem] = []
+    # In schmalen Streifen messen, damit Schräglage nicht verschmiert. Der mittlere Streifen zuerst.
+    for von, bis in ((0.25, 0.5), (0.42, 0.56), (0.55, 0.8), (0.15, 0.3)):
+        summe = linien[:, int(breite * von) : int(breite * bis)].mean(axis=1)
+        zeilen = np.where(summe > 0.5)[0]
+        if len(zeilen) == 0:
+            continue
+        gruppen = np.split(zeilen, np.where(np.diff(zeilen) > 2)[0] + 1)
+        ys = [float(g.mean()) for g in gruppen]
+        i = 0
+        while i + 4 < len(ys):
+            abst = np.diff(ys[i : i + 5])
+            if abst.max() >= 1.25 * abst.min():
+                i += 1
+                continue
+            oben, unten = ys[i], ys[i + 4]
             i += 5
-        else:
-            i += 1
-    return systeme
+            if any(s.oben - 2 * s.u < unten and oben < s.unten + 2 * s.u for s in systeme):
+                continue
+            spalten = np.where(linien[int(oben) - 2 : int(unten) + 3].sum(axis=0) >= 4)[0]
+            if len(spalten):
+                systeme.append(Notensystem(float(spalten.min()), float(spalten.max()), oben, unten, float(abst.mean())))
+    return sorted(systeme, key=lambda s: s.oben)
+
+
+def _ist_klein(s: Notensystem, systeme: list[Notensystem]) -> bool:
+    """Kleine kurze Systeme zeigen nur den Tonraum einer Übung und werden nicht gespielt."""
+    laengstes = max(systeme, key=lambda x: x.rechts - x.links)
+    return s.rechts - s.links < 0.6 * (laengstes.rechts - laengstes.links) and s.u < 0.87 * laengstes.u
+
+
+def finde_systeme(schwarz: np.ndarray) -> list[Notensystem]:
+    alle = _alle_systeme(schwarz)
+    return [s for s in alle if not _ist_klein(s, alle)]
+
+
+def entferne_kleine(grau: np.ndarray) -> tuple[np.ndarray, list[Notensystem]]:
+    """Übermalt kleine Systeme samt allem, was mit ihren Linien zusammenhängt."""
+    schwarz = tinte(grau)
+    alle = _alle_systeme(schwarz)
+    kleine = [s for s in alle if _ist_klein(s, alle)]
+    if not kleine:
+        return grau, []
+    _, bild, stat, _ = cv2.connectedComponentsWithStats(schwarz, connectivity=8)
+    weg = np.zeros(len(stat), bool)
+    for s in kleine:
+        x, y, w, h = stat[:, 0], stat[:, 1], stat[:, 2], stat[:, 3]
+        weg |= (x < s.rechts + s.u) & (x + w > s.links - s.u) & (y < s.unten + 2 * s.u) & (y + h > s.oben - 2 * s.u) & (w < 1.2 * (s.rechts - s.links))
+    weg[0] = False
+    maske = cv2.dilate(weg[bild].astype(np.uint8), np.ones((5, 5), np.uint8))
+    sauber = grau.copy()
+    sauber[maske > 0] = 255
+    return sauber, kleine
 
 
 def _naechstes_system(systeme: list[Notensystem], y: float) -> tuple[int, float, bool] | None:

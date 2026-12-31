@@ -4,7 +4,7 @@ import { wandleUm, type Seite, type Zugang } from './dienst'
 import { fuegeSeitenZusammen } from './kern/einlesen'
 import { schreibXml } from './kern/partitur'
 import { lies } from './speicher'
-import { aendere, stueck, stuecke, type HenleZeile, type SeitenErgebnis } from './stuecke'
+import { aendere, ausNoten, stueck, stuecke, type HenleZeile, type SeitenErgebnis } from './stuecke'
 
 const VERSUCHE = 3
 const BILDBREITE = 1428 // doppelt so breit wie die Notenfläche, für den scharfen Bildschirm
@@ -109,7 +109,7 @@ async function stelleFertig(id: string): Promise<void> {
   const hinweise: Record<string, string[]> = {}
   // Taktlängen prüft die App selbst laufend neu, vom Backend zählen nur Hinweise aus dem Bild
   seiten.forEach((p, i) => { for (const [nr, h] of Object.entries(p!.hinweise)) { const tid = takte[i]![Number(nr) - 1]; const bildhinweise = h.filter((x) => !/Schläge$/.test(x)); if (tid && bildhinweise.length) hinweise[tid] = bildhinweise } })
-  await aendere(id, { anlage: { ...stueck(id)!.anlage!, schritt: 'vergleichen' } }, {
+  await aendere(id, { ...ausNoten(xml, stueck(id)!), anlage: { ...stueck(id)!.anlage!, schritt: 'vergleichen' } }, {
     [`noten:${id}`]: schreibXml(xml), [`original:${id}`]: seiten.map((p) => p!.musicxml), [`zeilen:${id}`]: zeilen, [`hinweise:${id}`]: hinweise,
   }, s.anlage.seiten.map((p) => `seite:${id}:${p.nr}`))
 }

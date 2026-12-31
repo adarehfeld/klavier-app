@@ -4,7 +4,7 @@ import { schreibXml } from '../kern/partitur'
 import { dateiKnopf, el, fehlertext, frage, knopf, zeige } from '../oberflaeche'
 import { alsPng, gibFrei, oeffnePdf, seitenbild, type Pdf } from '../pdf'
 import { lies, schreibe } from '../speicher'
-import { aendere, beiAenderung, legeAn, loescheStueck, stueck, STARTTEMPO, type Stueck } from '../stuecke'
+import { aendere, ausNoten, beiAenderung, legeAn, loescheStueck, stueck, STARTTEMPO, type Stueck } from '../stuecke'
 import { versucheNochmal, wandleOffeneUm } from '../umwandlung'
 import { angabenfelder } from './angaben'
 import { bearbeiter } from './bearbeiter'
@@ -13,8 +13,8 @@ import { bibliothek } from './bibliothek'
 /** Bis zu so vielen Seiten sind alle vorausgewählt */
 const ALLE_BIS = 4
 
-function neu(titel: string, komponist: string, tempo?: number): Stueck {
-  return { id: crypto.randomUUID(), titel: titel || 'Ohne Titel', komponist, tempo: Math.round(tempo ?? STARTTEMPO), stufe: 1, melodie: 'rechts', stand: 'offen', angelegt: new Date().toISOString() }
+function neu(titel: string, komponist: string): Stueck {
+  return { id: crypto.randomUUID(), titel: titel || 'Ohne Titel', komponist, tempo: STARTTEMPO, stufe: 1, melodie: 'rechts', stand: 'offen', angelegt: new Date().toISOString() }
 }
 
 export async function neuesStueck(rahmen: HTMLElement): Promise<() => void> {
@@ -38,7 +38,8 @@ export async function neuesStueck(rahmen: HTMLElement): Promise<() => void> {
     const xml = liesMusicXml(roh)
     const a = angabenAusXml(xml)
     const ausName = angabenAusName(datei.name)
-    const s = { ...neu(a.titel || ausName.titel, a.komponist || (a.titel ? '' : ausName.komponist), a.tempo), anlage: { schritt: 'vergleichen' as const, seiten: [], geprueft: [] } }
+    const leer = neu(a.titel || ausName.titel, a.komponist || (a.titel ? '' : ausName.komponist))
+    const s = { ...leer, ...ausNoten(xml, leer), anlage: { schritt: 'vergleichen' as const, seiten: [], geprueft: [] } }
     await legeAn(s, { [`noten:${s.id}`]: schreibXml(xml), [`original:${s.id}`]: [roh] })
     void zeige(umwandlungsstand(s.id))
   }
@@ -114,9 +115,13 @@ export const umwandlungsstand = (id: string) => (rahmen: HTMLElement): (() => vo
   const satz = el('p')
   const nochmal = knopf('Noch einmal', () => versucheNochmal(id))
   const weiter = knopf('Vergleichen', () => zeige(bearbeiter(id, 'vergleich')), 'haupt')
+  const felder = el('div')
+  let schritt = ''
   const male = () => {
     const a = stueck(id)?.anlage
     if (!a) return
+    // Sind die Noten da, kennt die App Tempo und Melodie und füllt die Felder neu
+    if (a.schritt !== schritt) { schritt = a.schritt; felder.replaceChildren(angabenfelder(stueck(id)!, (w) => aendere(id, w))) }
     const fehler = a.seiten.find((p) => p.fehler)
     const bereitZumVergleich = a.schritt === 'vergleichen'
     weiter.disabled = !bereitZumVergleich
@@ -129,7 +134,7 @@ export const umwandlungsstand = (id: string) => (rahmen: HTMLElement): (() => vo
   if (!s.anlage?.seiten.length) weiter.textContent = 'Noten ansehen'
   rahmen.append(
     el('h1', { textContent: 'Neues Stück' }), satz, nochmal,
-    angabenfelder(s, (w) => aendere(id, w)),
+    felder,
     el('footer', {}, el('div', { className: 'reihe' }, knopf('Zurück', () => zeige(bibliothek)), knopf('Löschen', async () => {
       if (await frage(`„${stueck(id)?.titel}“ löschen?`, 'Löschen', 'Abbrechen')) { await loescheStueck(id); void zeige(bibliothek) }
     })), weiter),

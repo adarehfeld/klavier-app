@@ -1,11 +1,11 @@
 /** Vergleichen mit dem Henle-Bild und Ändern von Hand. Beides ist dieselbe Ansicht, einmal zeilenweise und einmal ganz. */
 
 import * as B from '../kern/bearbeiten'
-import { istPause, liesXml, nachKennung, schreibXml, takteVon, taktVon } from '../kern/partitur'
+import { istPause, liesXml, nachKennung, schreibXml, takteVon, taktVon, teileVon } from '../kern/partitur'
 import { pruefe } from '../kern/pruefen'
 import { el, fehlertext, knopf, zeige } from '../oberflaeche'
 import { markiereTakte, noteBei, setze, zeigeWahl, type Zeile } from '../satz'
-import { aendere, liesHinweise, liesNoten, liesZeilen, stueck } from '../stuecke'
+import { aendere, ausNoten, liesHinweise, liesNoten, liesZeilen, stueck } from '../stuecke'
 import { bibliothek } from './bibliothek'
 import { notenblatt } from './notenblatt'
 import { sichern } from './sichern'
@@ -62,6 +62,11 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
     const wert = (i: number) => (gezeichnet(i)?.takte.some((t) => h.has(t.id)) ? 0 : 1)
     return henle.map((_, i) => i).filter((i) => zeilenAnfaenge()[i]).sort((a, b) => wert(a) - wert(b) || a - b)
   }
+  const nummer = (id: string) => {
+    const i = takteVon(xml).findIndex((t) => t.getAttribute('id') === id)
+    const teil = teileVon(xml).find((t) => i >= t.von && i <= t.bis)?.name
+    return `${teil ? `Nr. ${teil}, ` : ''}Takt ${takteVon(xml)[i]?.getAttribute('number')}`
+  }
   let plan: number[] = []
   const gezeichnet = (i: number): Zeile | undefined => { const a = zeilenAnfaenge()[i]; return a ? zeilen.find((z) => z.takte.some((t) => t.id === a)) : undefined }
 
@@ -86,7 +91,7 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
       }
       const eigene = gezeichnet(jetzt)
       blatt.replaceChildren(bild, ...(eigene ? [eigene.bild] : []))
-      const saetze = (eigene?.takte ?? []).flatMap((t) => (h.get(t.id) ?? []).map((x) => `Takt ${nachKennung(xml, t.id)?.getAttribute('number')}: ${x}`))
+      const saetze = (eigene?.takte ?? []).flatMap((t) => (h.get(t.id) ?? []).map((x) => `${nummer(t.id)}: ${x}`))
       blatt.append(el('p', { className: 'neben', textContent: saetze.join('\n') }))
       kopf.textContent = `Zeile ${plan.indexOf(jetzt) + 1} von ${plan.length}`
     } else blatt.replaceChildren(...zeilen.map((z) => z.bild))
@@ -108,7 +113,7 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
       B.raeumeAuf(xml)
       const nachher = schreibXml(xml)
       if (nachher === vorher) { zeigeWahl(blatt, wahl); return }
-      await aendere(id, {}, { [`noten:${id}`]: nachher })
+      await aendere(id, teileGeaendert(), { [`noten:${id}`]: nachher })
       verlauf.push({ text: vorher, wahl: vorherWahl })
       if (verlauf.length > RUECKGAENGIG_BIS) verlauf.shift()
     } catch (f) {
@@ -121,6 +126,12 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
     await male()
     insBild()
   }
+  /** Kommt ein Stück dazu oder fällt eins weg, braucht es ein eigenes Tempo */
+  const teileGeaendert = () => {
+    const s = stueck(id)!
+    const namen = teileVon(xml).map((t) => t.name).join()
+    return namen === (s.tempi?.map((t) => t.name).join() ?? '') ? {} : { tempi: ausNoten(xml, s).tempi }
+  }
   const macheRueckgaengig = () => {
     kette = kette.then(async () => {
       const v = verlauf.pop()
@@ -129,7 +140,7 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
       wahl = v.wahl
       wartet = undefined
       meldung.textContent = ''
-      await aendere(id, {}, { [`noten:${id}`]: v.text })
+      await aendere(id, teileGeaendert(), { [`noten:${id}`]: v.text })
       await male()
     })
   }
@@ -213,6 +224,7 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
         reihe(sp('Bogen', 'bogen'), k('Staccato', (w) => B.staccato(xml, w), hat('staccato')), k('Fermate', (w) => B.fermate(xml, w), hat('fermata')), sp('Pedal', 'pedal'), sp('Crescendo', 'crescendo'), sp('Decresc.', 'diminuendo')),
         reihe(...['pp', 'p', 'mp', 'mf', 'f', 'ff'].map((d) => { const b = k(d, (w) => B.lautstaerke(xml, w, d)); b.classList.add('dynamik'); return b }), k('Klammer 1', (w) => B.klammer(xml, w, '1'), kl('1')), k('Klammer 2', (w) => B.klammer(xml, w, '2'), kl('2'))),
         reihe(k('Wiederholung ab hier', (w) => B.wiederholung(xml, w, 'forward'), wdh('forward')), k('bis hier', (w) => B.wiederholung(xml, w, 'backward'), wdh('backward')), k('Takt dahinter', (w) => B.taktEinfuegen(xml, w)), k('Takt löschen', (w) => { B.taktLoeschen(xml, w); return '' })),
+        reihe(k('Neues Stück ab diesem Takt', (w) => B.stueckAnfang(xml, w), !!takt?.hasAttribute('teil'))),
       )
     }
     if (vergleich) {

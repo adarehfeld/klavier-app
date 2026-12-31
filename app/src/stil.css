@@ -55,6 +55,10 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .feld > span { color: var(--neben); flex: none; }
 .feld input { font: 400 25px 'EB Garamond', serif; color: var(--tinte); background: transparent; border: 0; border-radius: 0; padding: 12px 0; text-align: right; flex: 1; min-width: 0; outline-offset: 4px; }
 .feld .reihe { padding: 10px 0; }
+.tempi { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 26px; padding: 12px 0; }
+.tempi label { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-height: 48px; }
+.tempi span { color: var(--neben); white-space: nowrap; }
+.feld .tempi input { flex: none; width: 52px; }
 .seitenwahl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 18px 0 24px; }
 .kachel { flex-direction: column; gap: 8px; padding: 8px; color: var(--neben); }
 .kachel.an { border: 2px solid var(--tinte); padding: 7px; color: var(--tinte); }
@@ -79,6 +83,7 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .zeile :is(path, polygon, polyline, rect, ellipse) { stroke: currentColor; }
 .zeile :is(g.ending, g.fing, g.reh, g.tempo) { font-weight: 500; }
 .zeile :is(g.dir, g.dynam, g.mNum) { font-style: italic; }
+.zeile .stueckname { font-weight: 500; stroke: none; }
 .zeile rect.auffaellig { fill: var(--blau); stroke: none; }
 .zeile .gewaehlt, .zeile .gewaehlt * { fill: var(--blau); stroke: var(--blau); }
 

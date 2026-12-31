@@ -68,6 +68,8 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
   /** Zeilen in der Reihenfolge, in der ich sie spiele */
   let reihe: number[] = []
   let folger = new Folger(plan)
+  /** Das Stück des Werks, das jetzt dran ist, als Schritt im Spielplan */
+  let start = 0
   let ergebnis: Ergebnis | undefined
   const gedrueckt = new Set<number>()
   let stille = 0
@@ -78,15 +80,19 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
   }
   const vonVorn = () => {
     ergebnis = undefined
-    folger = new Folger(plan)
+    folger = new Folger(plan, start)
     loescheFehler(zeilen)
     maleLinks()
-    zeigeSeite(0)
+    const s = plan.schritte[start]
+    zeigeSeite(s ? Math.floor(blockVon(zeileVon(s.takt)) / 2) : 0)
   }
   const werteAus = () => {
     // Ein paar Töne zwischendurch sind kein Durchspielen
-    if (folger.gespielt.length < 4) { folger = new Folger(plan); return }
+    if (folger.gespielt.length < 4) { folger = new Folger(plan, start); return }
     ergebnis = folger.werteAus()
+    // Nach dem Schluss eines Stücks ist das nächste dran, nach einem Abbruch dasselbe
+    const hier = plan.schritte[folger.stelle]!.teil + (folger.amEnde ? 1 : 0)
+    start = Math.max(0, plan.schritte.findIndex((s) => s.teil === hier))
     zeigeFehler(zeilen, new Map([...ergebnis.fehler].map(([t, f]) => [taktIds[t]!, f.noten])))
     const erster = Math.min(...ergebnis.fehler.keys())
     if (Number.isFinite(erster)) zeigeSeite(Math.floor(blockVon(zeileVon(erster)) / 2))

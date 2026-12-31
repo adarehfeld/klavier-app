@@ -1,6 +1,6 @@
 /** Alle Änderungen von Hand, direkt im MusicXML. Jede Funktion wirft einen Satz, wenn es nicht geht. */
 
-import { ende, entferneLeere, fuegeEin, gruppe, istPause, kind, kinder, nachKennung, neu, notations, numeriere, setzeKind, setzeZusammen, system, takteVon, taktVon, text, umstaende, vergibKennungen, VIERTEL, WERTE, zahl, zerlege, type Ereignis, type Stimme, type Zerlegt } from './partitur'
+import { benenneTeile, ende, entferneLeere, fuegeEin, gruppe, istPause, kind, kinder, nachKennung, neu, notations, numeriere, setzeKind, setzeZusammen, system, takteVon, taktVon, text, umstaende, vergibKennungen, VIERTEL, WERTE, zahl, zerlege, type Ereignis, type Stimme, type Zerlegt } from './partitur'
 
 const STUFEN = ['C', 'D', 'E', 'F', 'G', 'A', 'B']
 const KREUZE = ['F', 'C', 'G', 'D', 'A', 'E', 'B']
@@ -597,6 +597,16 @@ export function taktEinfuegen(xml: Document, id: string): string {
   return rechts.getAttribute('id')!
 }
 
+/** Beginnt hier ein neues Stück desselben Werks? Schaltet um. */
+export function stueckAnfang(xml: Document, id: string): void {
+  const takt = taktAus(xml, id)
+  if (takteVon(xml)[0] === takt) throw new Error('Hier beginnt schon das erste Stück')
+  if (takt.hasAttribute('teil')) takt.removeAttribute('teil')
+  else takt.setAttribute('teil', '')
+  benenneTeile(xml)
+  numeriere(xml)
+}
+
 export function taktLoeschen(xml: Document, id: string): void {
   const takte = takteVon(xml)
   if (takte.length < 2) throw new Error('Das ist der einzige Takt')
@@ -604,6 +614,7 @@ export function taktLoeschen(xml: Document, id: string): void {
   const danach = takte[takte.indexOf(takt) + 1]
   // Tonart, Taktart und Schlüssel gelten weiter
   if (danach) {
+    if (takt.hasAttribute('teil') && !danach.hasAttribute('teil')) danach.setAttribute('teil', takt.getAttribute('teil')!)
     for (const a of kinder(takt, 'attributes').reverse()) {
       const ziel = kind(danach, 'attributes')
       if (!ziel || ziel !== danach.children[0]) { danach.prepend(a); continue }
@@ -617,5 +628,6 @@ export function taktLoeschen(xml: Document, id: string): void {
   }
   takt.remove()
   raeumeAuf(xml)
+  benenneTeile(xml)
   numeriere(xml)
 }

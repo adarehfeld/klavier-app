@@ -1,6 +1,7 @@
 /** Meine Stücke. Die Liste liegt im Speicher und wird bei jeder Änderung sofort gesichert. */
 
 import type { TaktKasten } from './dienst'
+import { melodieAus, tempiAus, type Melodie } from './kern/tempo'
 import { aendereAlles, alleSchluessel, lies } from './speicher'
 
 export interface SeitenStand { nr: number; fertig: boolean; fehler?: string }
@@ -10,8 +11,10 @@ export interface Stueck {
   komponist: string
   /** Schläge pro Minute, in Schlägen der Taktart */
   tempo: number
+  /** Nur bei mehreren Stücken in einem Werk: Zieltempo je Stück, der Name steht auch in den Noten */
+  tempi?: { name: string; tempo: number }[]
   stufe: number
-  melodie: 'rechts' | 'links'
+  melodie: Melodie
   stand: 'offen' | 'arbeit' | 'fertig'
   angelegt: string
   /** Nur solange das Stück noch angelegt wird */
@@ -24,6 +27,19 @@ export interface HenleZeile { bild: ArrayBuffer; breite: number; hoehe: number; 
 export interface SeitenErgebnis { musicxml: string; hinweise: Record<string, string[]>; zeilen: { bild: ArrayBuffer; breite: number; hoehe: number; takte: (TaktKasten & { anteilX: number; anteilBreite: number })[] }[] }
 
 export const STARTTEMPO = 80
+
+export const tempoVon = (s: Stueck, teil = ''): number => s.tempi?.find((t) => t.name === teil)?.tempo ?? s.tempo
+
+/** Tempo und Melodie aus den Noten übernehmen. Was ich schon selbst eingetragen habe, bleibt. */
+export function ausNoten(xml: Document, bisher: { tempo: number; tempi?: Stueck['tempi']; melodie: Melodie }): Pick<Stueck, 'tempo' | 'tempi' | 'melodie'> {
+  const gelesen = tempiAus(xml)
+  const tempo = bisher.tempo !== STARTTEMPO ? bisher.tempo : gelesen.find((t) => t.tempo)?.tempo ?? STARTTEMPO
+  return {
+    tempo,
+    tempi: gelesen.length > 1 ? gelesen.map((t) => ({ name: t.name, tempo: bisher.tempi?.find((x) => x.name === t.name)?.tempo ?? t.tempo ?? tempo })) : undefined,
+    melodie: bisher.melodie === 'rechts' ? melodieAus(xml) : bisher.melodie,
+  }
+}
 
 let liste: Stueck[] = []
 const hoerer = new Set<() => void>()

@@ -14,10 +14,11 @@ import cv2
 import numpy as np
 
 from .fingersatz import berichtige_verzierungen, lade, trage_ein, trage_fermaten_ein
+from .kopf import entferne_tempo, finde_koepfe, trage_koepfe_ein
 from .notenorte import ordne_zu
 from .pruefung import pruefe
 from .takte import TaktKasten, finde_takte
-from .zeichen import ZiffernLeser, entferne, finde_zeichen, tinte
+from .zeichen import ZiffernLeser, entferne, entferne_kleine, finde_zeichen, tinte
 
 HOMR_LINIENABSTAND = 14.5  # so groß sind die Noten bei 200 dpi
 
@@ -37,11 +38,14 @@ def erkenne(grau: np.ndarray, leser: ZiffernLeser, ziffern_entfernen: bool = Tru
     import homr.main as homr
     from homr.music_xml_generator import XmlGeneratorArguments
 
+    grau, kleine = entferne_kleine(grau)
     systeme, ziffern, fermaten, zacken = finde_zeichen(grau, leser)
     if not systeme:
         raise ValueError("Keine Notenlinien gefunden")
+    koepfe_zeilen = finde_koepfe(grau, systeme, kleine, leser)
     verkleinern = min(1.0, HOMR_LINIENABSTAND / systeme[0].u)
     bild = entferne(grau, ziffern) if ziffern_entfernen else grau
+    bild = entferne_tempo(bild, koepfe_zeilen)
     bild = cv2.resize(bild, None, fx=verkleinern, fy=verkleinern, interpolation=cv2.INTER_AREA)
     # Der Ordner verschwindet sofort nach der Umwandlung, auch bei einem Fehler
     with tempfile.TemporaryDirectory() as ordner:
@@ -71,6 +75,7 @@ def erkenne(grau: np.ndarray, leser: ZiffernLeser, ziffern_entfernen: bool = Tru
     berichtige_verzierungen(baum, systeme, zacken, zuordnung.orte)
     offen = trage_ein(zuordnung.orte, systeme, ziffern)
     trage_fermaten_ein(baum, systeme, fermaten, zuordnung.orte)
+    trage_koepfe_ein(baum, koepfe_zeilen)
     takte = finde_takte(tinte(grau), systeme, zuordnung.orte)
     hinweise = pruefe(baum)
     for nr, zahl in zuordnung.ohne_kopf.items():
