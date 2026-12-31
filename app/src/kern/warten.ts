@@ -20,7 +20,9 @@ export class Warten {
   #versuche = 0
   #an = new Map<number, number>()
 
-  constructor(schritte: Schritt[]) { this.schritte = schritte }
+  /** Beim Notenlesen geht es nach einer Korrektur einfach weiter */
+  readonly #ohneZurueck: boolean
+  constructor(schritte: Schritt[], ohneZurueck = false) { this.schritte = schritte; this.#ohneZurueck = ohneZurueck }
 
   get jetzt(): Schritt | undefined { return this.schritte[this.stelle] }
   /** Töne, die noch fehlen */
@@ -55,7 +57,7 @@ export class Warten {
     const korrigiert = this.#versuche > 0
     this.#versuche = 0
     this.#an.clear()
-    if (korrigiert) {
+    if (korrigiert && !this.#ohneZurueck) {
       const takt = this.jetzt!.folge
       const ziel = this.schritte.findIndex((x) => x.folge >= takt - 1)
       // Steht die Stelle ganz am Anfang, gibt es nichts zu wiederholen

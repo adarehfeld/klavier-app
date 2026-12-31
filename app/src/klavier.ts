@@ -32,8 +32,13 @@ export const pianoHinweis = (): string => (pianoDa() || laeuft ? '' : hinweis ||
 export const beiVerbindung = (f: () => void) => { zustand.add(f); return () => { zustand.delete(f) } }
 export const hoere = (f: (e: Ereignis) => void) => { hoerer.add(f); return () => { hoerer.delete(f) } }
 
+const vorspiel = new Set<() => void>()
+/** Meldet jeden Ton, den die App spielt. Vorspielen zählt als Übezeit. */
+export const beiVorspiel = (f: () => void) => { vorspiel.add(f); return () => { vorspiel.delete(f) } }
+
 /** Spielt einen Ton vor, am Piano oder ersatzweise am iPad. */
 export function spieleVor(hoehe: number, dauer: number, staerke = 45, zeit = performance.now()): void {
   if (piano?.ausgaenge.length) piano.spiele(hoehe, staerke, zeit, dauer)
   else toene(hoehe, zeit, dauer)
+  for (const f of [...vorspiel]) f()
 }

@@ -92,12 +92,16 @@ function folgeImTeil(t: TaktInfo[]): number[] {
 
 const ZIER = ['trill-mark', 'turn', 'delayed-turn', 'inverted-turn', 'mordent', 'inverted-mordent', 'shake', 'schleifer', 'haydn']
 
-export function baueSpielplan(xml: Document, wunsch: { von?: number; bis?: number; hand?: Hand } = {}): Spielplan {
+export function baueSpielplan(xml: Document, wunsch: { von?: number; bis?: number; hand?: Hand; wiederholungen?: boolean } = {}): Spielplan {
   const takte = takteVon(xml)
   const u = umstaende(xml)
   const { von = 0, bis = takte.length - 1, hand } = wunsch
   const ganz = von === 0 && bis === takte.length - 1
-  const folge = ganz ? spielfolge(xml) : Array.from({ length: bis - von + 1 }, (_, i) => von + i)
+  const folge = ganz ? spielfolge(xml) : wunsch.wiederholungen ? teileVon(xml).flatMap((t) => {
+    // Nur wenn ein Stück ganz dabei ist, gelten seine Wiederholungen
+    if (t.von >= von && t.bis <= bis) return folgeImTeil(infos(takte.slice(t.von, t.bis + 1))).map((i) => i + t.von)
+    return Array.from({ length: t.bis - t.von + 1 }, (_, i) => t.von + i).filter((i) => i >= von && i <= bis)
+  }) : Array.from({ length: bis - von + 1 }, (_, i) => von + i)
   const schritte: Schritt[] = []
   /** Gehaltene Töne: der angeschlagene Ton wird länger */
   const gehalten = new Map<string, SollTon>()

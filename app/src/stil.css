@@ -40,6 +40,12 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .start { align-items: center; justify-content: space-between; padding: 92px 110px 60px; text-align: center; }
 .start h1 { font-size: 66px; }
 .start .komponist { margin-top: 12px; font-size: 26px; }
+.start .mitte { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.start .inhalt { width: 100%; text-align: left; }
+.start .inhalt h2 { margin-bottom: 22px; }
+.start .inhalt ol { display: flex; flex-direction: column; gap: 16px; font-size: 24px; }
+.start .inhalt li { display: flex; align-items: baseline; gap: 12px; }
+.start .inhalt .punkte { flex: 1; min-width: 30px; border-bottom: 2px dotted #A9A497; }
 .start .unten { width: 100%; }
 .start .stand { font-size: 34px; }
 .fortschritt { height: 3px; background: #DAD5C9; margin-top: 12px; }
@@ -100,16 +106,21 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .notenblatt main { flex: 1; touch-action: manipulation; }
 .notenblatt main { transform-origin: top center; }
 .notenblatt > footer { position: fixed; left: 0; right: 0; bottom: 0; padding: 0 48px 32px; display: flex; justify-content: flex-end; }
-.haelfte { overflow: hidden; padding: 0 48px; }
+.haelfte { overflow: hidden; }
 .haelfte .zeile { margin-bottom: 10px; }
 .heftkopf { text-align: center; padding-bottom: 18px; }
 .heftkopf h1 { font-size: 42px; }
 .heftkopf .komponist { text-align: right; font-size: 19px; }
 
-.uebung main { padding: 24px 48px 0; }
-.uebung main .zeile { margin-bottom: 56px; }
-.notenblatt.uebung > footer { position: static; height: 130px; padding: 0 48px 40px; display: flex; align-items: flex-end; justify-content: space-between; }
-.uebung .hilfe { font-size: 44px; line-height: 54px; color: var(--fehler); }
+.notenblatt main { margin: 0 48px; min-height: 0; }
+.notenblatt header .rechts { display: flex; align-items: center; gap: 18px; font-size: 19px; }
+.notenblatt header .neben { font-size: 19px; }
+.notenblatt .zeit { white-space: nowrap; }
+.uebung main { padding-top: 24px; display: flex; align-items: center; justify-content: center; }
+.kurz { width: 100%; flex: none; }
+.kurz .zeile + .zeile { margin-top: 56px; }
+.notenblatt > .hilfe { display: none; }
+.uebung > .hilfe { display: block; flex: none; height: 110px; padding: 0 48px; font-size: 44px; line-height: 54px; color: var(--fehler); }
 
 .bearbeiter header { position: sticky; top: 0; z-index: 1; background: var(--papier); display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 24px 48px 14px; }
 .bearbeiter h1 { font-size: 34px; }

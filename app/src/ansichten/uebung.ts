@@ -1,191 +1,212 @@
-/** Eine kurze Übung: Die Noten warten auf mich, oder ich spiele mit dem Metronom. */
+/** Eine kurze Übung, ein Durchgang: Anhören, Noten warten, Mitspielen oder mit Metronom. */
 
 import { ausschnitt } from '../kern/ausschnitt'
 import { alsMs, bewerteTempo, type Gespielt } from '../kern/bewerten'
-import { liesXml, nachKennung, takteVon, teileVon } from '../kern/partitur'
-import { baueSpielplan, notenname, schlag, type Hand } from '../kern/spielplan'
+import type { Uebungsergebnis } from '../kern/lernen'
+import { begleitung, type Begleitton } from '../kern/mitspielen'
+import { nachKennung, takteVon } from '../kern/partitur'
+import { baueSpielplan, notenname, schlag, type Hand, type Spielplan } from '../kern/spielplan'
+import { ausErgebnis, ausWarten } from '../kern/urteil'
 import { Warten } from '../kern/warten'
-import { WERTE_HOEREN as W } from '../kern/werte'
+import { WERTE_HOEREN as W, WERTE_TAG } from '../kern/werte'
 import { schlage } from '../klang'
-import { beiVerbindung, hoere, pianoDa, pianoHinweis, verbindePiano } from '../klavier'
-import { bleibWach, el, fehlertext, knopf, pausezeichen, zeige } from '../oberflaeche'
+import { beiVerbindung, hoere, pianoDa, spieleVor } from '../klavier'
+import { el } from '../oberflaeche'
 import { faerbe, loescheFehler, setze, zeigeFehler, zeigeStelle, type Zeile } from '../satz'
-import { liesNoten, stueck, tempoVon } from '../stuecke'
 
-/** Beim Erarbeiten sind die Noten größer, etwa 2 Takte pro Zeile */
-const LINIE = 2.3
-const JE_ZEILE = 2
-const TAKTE = 4
+/** Was gerade läuft und angehalten werden kann */
+export interface Lauf { haltAn(): void; weiter(): void; raeume(): void }
 
-type Ansicht = Parameters<typeof zeige>[0]
-export interface Aufgabe { art: 'warten' | 'tempo'; von?: number; hand?: Hand; anteil?: number }
+export interface KurzeUebung {
+  xml: Document
+  von: number
+  bis: number
+  art: 'anhoeren' | 'warten' | 'mitspielen' | 'tempo'
+  hand?: Hand
+  /** Schläge pro Minute, schon mit dem Anteil verrechnet */
+  tempo: number
+  imTempo?: boolean
+  /** Beim Notenlesen wird nach einem Fehler nichts wiederholt */
+  ohneZurueck?: boolean
+}
+export interface KurzesErgebnis extends Uebungsergebnis { gespielt: number[]; falsch: Set<number> }
 
-export const uebung = (id: string, aufgabe: Aufgabe, zurueck: Ansicht): Ansicht => async (rahmen) => {
-  const s = stueck(id)
-  const roh = await liesNoten(id)
-  if (!s || !roh) { void zeige(zurueck); return }
-  const xml = liesXml(roh)
-  const alle = takteVon(xml)
-  const von = aufgabe.von ?? 0
-  // Ein Auftakt zählt nicht als eigener Takt, ein einzelner Resttakt kommt noch mit
-  // Eine Übung bleibt immer in einem Stück des Werks
-  const teil = teileVon(xml).find((t) => von >= t.von && von <= t.bis)!
-  const auftakt = von === teil.von && alle[von]!.getAttribute('number') === '0' ? 1 : 0
-  let bis = Math.min(teil.bis, von + TAKTE - 1 + auftakt)
-  if (bis === teil.bis - 1) bis++
-  const plan = baueSpielplan(xml, { von, bis, hand: aufgabe.hand })
-  const taktIds = alle.map((t) => t.getAttribute('id')!)
+/** Beim Erarbeiten sind die Noten größer, etwa 2 Takte pro Zeile. Lange Stellen stehen etwas enger. */
+const GROSS = { linie: 2.3, jeZeile: 2 }
+const ENG = { linie: 1.9, jeZeile: 3 }
+/** So lange lese ich, bevor das Vorspielen beginnt */
+const VOR_DEM_ANHOEREN = 1500
 
-  rahmen.classList.add('notenblatt', 'uebung')
-  const nr = (i: number) => alle[i]!.getAttribute('number') ?? ''
-  // Der Auftakt heißt in der Datei 0, im Heft hat er keine Nummer
-  const wo = `${teil.name ? `Nr. ${teil.name}, ` : ''}Takte ${nr(von) === '0' ? '1' : nr(von)}–${nr(bis)}${aufgabe.hand ? (aufgabe.hand === 'rechts' ? ', rechte Hand' : ', linke Hand') : ''}`
-  const links = el('div', { className: 'neben' })
-  const flaeche = el('main')
-  const hilfe = el('div', { className: 'hilfe' })
-  const knoepfe = el('div', { className: 'reihe' })
-  rahmen.append(el('header', {}, links, pausezeichen(() => menue())), flaeche, el('footer', {}, hilfe, knoepfe))
+let letzte: { xml: Document; von: number; bis: number; breite: number; zeilen: Zeile[] } | undefined
+async function zeilenFuer(u: KurzeUebung, breite: number): Promise<Zeile[]> {
+  // Dieselbe Stelle noch einmal: nichts neu setzen, damit nichts flackert
+  if (letzte && letzte.xml === u.xml && letzte.von === u.von && letzte.bis === u.bis && letzte.breite === breite) return letzte.zeilen
+  const takte = takteVon(u.xml).slice(u.von, u.bis + 1)
+  const auftakt = takte[0]!.getAttribute('number') === '0' ? 1 : 0
+  const { linie, jeZeile } = takte.length > 6 ? ENG : GROSS
+  const umbrueche = takte.map((t) => t.getAttribute('id')!).filter((_, i) => i > auftakt && (i - auftakt) % jeZeile === 0)
+  const zeilen = await setze(ausschnitt(u.xml, u.von, u.bis), { breite, linie, umbrueche })
+  letzte = { xml: u.xml, von: u.von, bis: u.bis, breite, zeilen }
+  return zeilen
+}
 
-  let zeilen: Zeile[] = []
-  let uhren: number[] = []
+export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: KurzeUebung, fertig: (e: KurzesErgebnis) => void): Promise<Lauf> {
+  const taktIds = takteVon(u.xml).map((t) => t.getAttribute('id')!)
+  const plan = baueSpielplan(u.xml, { von: u.von, bis: u.bis, hand: u.hand })
+  const ganz = baueSpielplan(u.xml, { von: u.von, bis: u.bis })
+  const ms = alsMs(ganz, u.tempo)
+  const mitZeit = u.art === 'anhoeren' || u.art === 'tempo' || !!u.imTempo
+  const zeilen = await zeilenFuer(u, flaeche.clientWidth)
+  loescheFehler(zeilen)
+  zeigeStelle(zeilen, [])
+  hilfe.textContent = ''
+  zeigeHaende(zeilen, u.hand)
+  if (flaeche.firstElementChild?.firstElementChild !== zeilen[0]?.bild) flaeche.replaceChildren(el('div', { className: 'kurz' }, ...zeilen.map((z) => z.bild)))
+  passeEin(flaeche)
+
+  let uhren = new Set<number>()
   let absagen: (() => void)[] = []
-  let gespielt: Gespielt[] = []
-  let warten = new Warten(plan.schritte)
   let laeuft = false
+  let vorbei = false
+  let gespielt: Gespielt[] = []
+  let falsch = new Set<number>()
+  const warten = new Warten(plan.schritte, u.ohneZurueck)
+  const andere = u.art === 'mitspielen' ? begleitung(ganz, plan, u.hand!) : []
 
+  const spaeter = (zeit: number, tun: () => void) => {
+    const nr = window.setTimeout(() => { uhren.delete(nr); tun() }, Math.max(0, zeit - performance.now()))
+    uhren.add(nr)
+  }
   const halte = () => {
-    for (const u of uhren) clearTimeout(u)
+    for (const x of uhren) clearTimeout(x)
     for (const a of absagen) a()
-    uhren = []
+    uhren = new Set()
     absagen = []
     laeuft = false
   }
-  const spaeter = (zeit: number, tun: () => void) => uhren.push(window.setTimeout(tun, Math.max(0, zeit - performance.now())))
-  const maleKopf = () => { links.textContent = pianoHinweis() || wo }
-  const stelle = (i: number) => zeigeStelle(zeilen, plan.schritte[i]?.toene.flatMap((t) => t.ids[0]!) ?? [])
-  const naechste = () => zeige(uebung(id, { ...aufgabe, von: bis + 1 < alle.length ? bis + 1 : 0 }, zurueck))
-
-  const beginne = () => {
+  const stelle = (p: Spielplan, i: number) => zeigeStelle(zeilen, p.schritte[i]?.toene.map((t) => t.ids[0]!) ?? [])
+  const schluss = (e: Uebungsergebnis, nach = 0) => {
     halte()
-    loescheFehler(zeilen)
-    hilfe.textContent = ''
-    knoepfe.replaceChildren()
-    gespielt = []
-    warten = new Warten(plan.schritte)
-    if (!plan.schritte.length) { fertig(new Map()); return }
-    laeuft = true
-    if (aufgabe.art === 'warten') stelle(0)
-    else if (pianoDa()) zaehleEin()
-    else laeuft = false // startet, sobald das Piano da ist
-  }
-  const fertig = (fehler: Map<number, Set<string>>) => {
-    halte()
+    vorbei = true
     zeigeStelle(zeilen, [])
-    hilfe.textContent = ''
-    zeigeFehler(zeilen, new Map([...fehler].map(([t, noten]) => [taktIds[t]!, noten])))
-    knoepfe.replaceChildren(knopf('Noch einmal', beginne), knopf('Weiter', naechste, 'haupt'))
+    const ergebnis = { ...e, gespielt: plan.schritte.flatMap((s) => s.toene.map((t) => t.hoehe)), falsch }
+    if (nach) { fehlerZeit = () => fertig(ergebnis); spaeter(performance.now() + nach, fehlerZeit) } else fertig(ergebnis)
+  }
+  /** Läuft noch die Zeit, in der die Fehler zu sehen sind */
+  let fehlerZeit: (() => void) | undefined
+  const klinge = (b: Begleitton[], ab: number) => {
+    for (const { ton, nach } of b) spaeter(ab + nach * ms - 20, () => spieleVor(ton.hoehe, ton.dauer * ms * 0.92, undefined, ab + nach * ms))
   }
 
   // Noten warten ---------------------------------------------------------------
   const pruefe = (hoehe: number, zeit: number) => {
+    const i = warten.stelle
+    const gesucht = warten.jetzt?.toene ?? []
     const a = warten.spiele(hoehe, zeit)
     if (a.art === 'egal' || a.art === 'teil') return
     if (a.art === 'falsch') {
-      const gesucht = warten.jetzt!.toene
-      faerbe(zeilen, gesucht.flatMap((t) => t.ids[0]!))
-      if (!a.hilfe) return
-      const namen = gesucht.map((t) => notenname(nachKennung(xml, t.ids[0]!)!))
-      hilfe.textContent = namen.join('  ')
+      for (const t of gesucht) falsch.add(t.hoehe)
+      faerbe(zeilen, gesucht.map((t) => t.ids[0]!))
+      if (a.hilfe) hilfe.textContent = gesucht.map((t) => notenname(nachKennung(u.xml, t.ids[0]!)!)).join('  ')
       return
     }
     loescheFehler(zeilen)
     hilfe.textContent = ''
-    if (a.art !== 'ende') { stelle(warten.stelle); return }
-    const fehler = new Map<number, Set<string>>()
-    for (const i of warten.fehler.keys()) {
-      const x = plan.schritte[i]!
-      fehler.set(x.takt, new Set([...(fehler.get(x.takt) ?? []), ...x.toene.flatMap((t) => t.ids)]))
+    if (u.art === 'mitspielen') {
+      // Bin ich schneller als die Begleitung, entfällt ihr Rest
+      for (const x of uhren) clearTimeout(x)
+      uhren.clear()
+      if (a.art !== 'zurueck') klinge(andere[i + 1]!, zeit)
     }
-    fertig(fehler)
+    if (a.art !== 'ende') { stelle(plan, warten.stelle); return }
+    const rest = u.art === 'mitspielen' ? Math.max(0, ...andere[i + 1]!.map((b) => (b.nach + b.ton.dauer) * ms)) : 0
+    laeuft = false
+    if (rest) spaeter(performance.now() + rest, () => schluss(ausWarten(warten, taktIds)))
+    else schluss(ausWarten(warten, taktIds))
   }
 
-  // Tempotraining --------------------------------------------------------------
-  const zaehleEin = () => {
-    laeuft = true
-    const ms = alsMs(plan, tempoVon(s, teil.name) * (aufgabe.anteil ?? 1))
-    const laenge = (p: number) => (p + 1 < anfaenge.length ? anfaenge[p + 1]! : plan.laenge) - anfaenge[p]!
+  // Mit fester Zeit --------------------------------------------------------------
+  const taktlaenge = (t: number) => baueSpielplan(u.xml, { von: t, bis: t }).laenge
+  const spieleImTempo = () => {
     const anfaenge: number[] = []
     let zeit = 0
-    for (const t of plan.folge) { anfaenge.push(zeit); zeit += taktlaenge(t) }
-    const erster = plan.umstaende[plan.folge[0]!]!
+    for (const t of ganz.folge) { anfaenge.push(zeit); zeit += taktlaenge(t) }
+    const laenge = (p: number) => (anfaenge[p + 1] ?? ganz.laenge) - anfaenge[p]!
+    const erster = ganz.umstaende[ganz.folge[0]!]!
     // Ein ganzer Takt Vorzähler. Beginnt es mit einem Auftakt, zählt die App bis dorthin weiter.
-    const fehlt = Math.max(0, erster.soll - laenge(0))
-    const vorlauf = erster.soll + fehlt
-    const beginn = performance.now() + W.haendeHinlegen + vorlauf * ms
+    const vorlauf = u.art === 'anhoeren' ? 0 : erster.soll + Math.max(0, erster.soll - laenge(0))
+    const beginn = performance.now() + (u.art === 'anhoeren' ? VOR_DEM_ANHOEREN : W.haendeHinlegen) + vorlauf * ms
     const klick = (teil: number, betont: boolean) => absagen.push(schlage(beginn + teil * ms, betont))
     for (let t = -vorlauf; t < -0.01; t += schlag(erster)) klick(t, Math.abs((t + vorlauf) % erster.soll) < 0.01)
-    plan.folge.forEach((takt, p) => {
-      const u = plan.umstaende[takt]!
-      const versatz = p === 0 ? u.soll - laenge(0) : 0
-      for (let t = 0; t < u.soll - 0.01; t += schlag(u)) if (t >= versatz - 0.01 && t - versatz < laenge(p)) klick(anfaenge[p]! + t - versatz, t === 0)
+    if (u.art === 'tempo') ganz.folge.forEach((takt, p) => {
+      const x = ganz.umstaende[takt]!
+      const versatz = p === 0 ? Math.max(0, x.soll - laenge(0)) : 0
+      for (let t = 0; t < x.soll - 0.01; t += schlag(x)) if (t >= versatz - 0.01 && t - versatz < laenge(p)) klick(anfaenge[p]! + t - versatz, t === 0)
     })
-    plan.schritte.forEach((x, i) => spaeter(beginn + x.zeit * ms - (i ? 60 : vorlauf * ms), () => stelle(i)))
-    spaeter(beginn + plan.laenge * ms + W.suchfenster, () => {
-      const e = bewerteTempo(plan, gespielt, beginn, ms)
-      fertig(new Map([...e.fehler].map(([t, f]) => [t, f.noten])))
+    const zeigen = u.art === 'anhoeren' ? ganz : plan
+    zeigen.schritte.forEach((x, i) => spaeter(beginn + x.zeit * ms - (i ? 60 : vorlauf * ms), () => stelle(zeigen, i)))
+    if (u.art !== 'tempo') for (const s of ganz.schritte) klinge(s.toene.filter((t) => u.art === 'anhoeren' || t.hand !== u.hand).map((ton) => ({ ton, nach: s.zeit })), beginn)
+    spaeter(beginn + ganz.laenge * ms + W.suchfenster, () => {
+      if (u.art === 'anhoeren') { schluss({ richtig: true, fehler: [] }); return }
+      const roh = bewerteTempo(plan, gespielt, beginn, ms)
+      const e = ausErgebnis(roh, taktIds, undefined, u.art === 'tempo')
+      const schlecht = new Set(e.fehler.map((f) => f.takt))
+      zeigeFehler(zeilen, new Map([...roh.fehler].map(([t, f]) => [taktIds[t]!, f.noten] as const).filter(([id]) => schlecht.has(id))))
+      schluss(e, e.richtig ? 0 : WERTE_TAG.fehlerZeigen)
     })
   }
-  const taktlaenge = (t: number) => baueSpielplan(xml, { von: t, bis: t }).laenge
+
+  const beginne = () => {
+    halte()
+    if (mitZeit) {
+      gespielt = []
+      falsch = new Set()
+      loescheFehler(zeilen)
+      zeigeStelle(zeilen, [])
+      // Mitspielen geht nur mit Piano, sonst wartet die Übung darauf
+      if (u.art !== 'anhoeren' && !pianoDa()) return
+      laeuft = true
+      spieleImTempo()
+      return
+    }
+    laeuft = true
+    stelle(plan, warten.stelle)
+    if (u.art === 'mitspielen' && !warten.stelle && andere[0]!.length) klinge(andere[0]!, performance.now() + W.haendeHinlegen)
+  }
 
   const nichtMehrHoeren = hoere((e) => {
     if (e.art !== 'an' || !laeuft) return
-    if (aufgabe.art === 'warten') pruefe(e.ton, e.zeit)
-    else gespielt.push({ hoehe: e.ton, zeit: e.zeit, staerke: e.wert })
+    if (mitZeit) gespielt.push({ hoehe: e.ton, zeit: e.zeit, staerke: e.wert })
+    else pruefe(e.ton, e.zeit)
   })
+  let angehalten = false
   const nichtMehrVerbunden = beiVerbindung(() => {
-    maleKopf()
-    if (aufgabe.art !== 'tempo' || knoepfe.children.length || !zeilen.length) return
+    if (vorbei || angehalten || !mitZeit || u.art === 'anhoeren') return
     if (!pianoDa()) halte()
     else if (!laeuft) beginne()
   })
-  const unterbrochen = () => {
-    if (!document.hidden) { void verbindePiano(); if (aufgabe.art === 'tempo' && !laeuft && !knoepfe.children.length && !document.querySelector('dialog')) beginne() }
-    else if (aufgabe.art === 'tempo') halte()
+  // Hat diese Hand hier nichts zu spielen, geht es gleich weiter
+  if (!plan.schritte.length) setTimeout(() => { if (!angehalten) schluss({ richtig: true, fehler: [] }) }, 0)
+  else beginne()
+  return {
+    haltAn: () => { angehalten = true; halte() },
+    weiter: () => {
+      angehalten = false
+      if (!vorbei) { if (warten.jetzt || mitZeit) beginne(); else schluss(ausWarten(warten, taktIds)) }
+      else fehlerZeit?.()
+    },
+    raeume: () => { halte(); angehalten = true; nichtMehrHoeren(); nichtMehrVerbunden() },
   }
-  document.addEventListener('visibilitychange', unterbrochen)
-  const lassSchlafen = bleibWach()
+}
 
-  const menue = () => {
-    const war = laeuft
-    if (aufgabe.art === 'tempo') halte()
-    const d = el('dialog', { className: 'menue' })
-    const zu = () => { d.close(); d.remove() }
-    const weiter = () => { zu(); if (aufgabe.art === 'tempo' && war) beginne() }
-    d.append(knopf('Weiter', weiter, 'text'), knopf('Beenden', () => { zu(); return zeige(zurueck) }, 'text'))
-    d.oncancel = (e) => { e.preventDefault(); weiter() }
-    document.body.append(d)
-    d.showModal()
-  }
-
-  maleKopf()
-  void verbindePiano()
-  try {
-    const teil = ausschnitt(xml, von, bis)
-    const umbrueche = taktIds.slice(von, bis + 1).filter((_, i) => i > auftakt && (i - auftakt) % JE_ZEILE === 0)
-    zeilen = await setze(teil, { breite: flaeche.clientWidth - 96, linie: LINIE, umbrueche })
-  } catch (f) { flaeche.append(el('p', { textContent: fehlertext(f) })) }
-  if (aufgabe.hand) {
-    // Die andere Hand bleibt blass stehen, damit ich weiß, wo ich bin
-    const andere = aufgabe.hand === 'rechts' ? 1 : 0
-    for (const z of zeilen) for (const m of z.bild.querySelectorAll('g.measure')) m.querySelectorAll(':scope > g.staff')[andere]?.classList.add('andere')
-  }
-  flaeche.replaceChildren(...(zeilen.length ? zeilen.map((z) => z.bild) : flaeche.childNodes))
-  if (zeilen.length) beginne()
-  return () => {
-    halte()
-    nichtMehrHoeren()
-    nichtMehrVerbunden()
-    document.removeEventListener('visibilitychange', unterbrochen)
-    lassSchlafen()
-  }
+/** Die andere Hand bleibt blass stehen, damit ich weiß, wo ich bin */
+function zeigeHaende(zeilen: Zeile[], hand?: Hand): void {
+  for (const z of zeilen) for (const m of z.bild.querySelectorAll('g.measure')) m.querySelectorAll(':scope > g.staff').forEach((s, i) => s.classList.toggle('andere', !!hand && (hand === 'rechts') === (i === 1)))
+}
+/** Lange Stellen werden kleiner, statt unten aus dem Bild zu laufen */
+function passeEin(flaeche: HTMLElement): void {
+  const innen = flaeche.firstElementChild as HTMLElement
+  innen.style.transform = ''
+  const faktor = flaeche.clientHeight / innen.offsetHeight
+  if (faktor < 1) innen.style.transform = `scale(${faktor})`
 }

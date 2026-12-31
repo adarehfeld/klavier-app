@@ -1,0 +1,98 @@
+/** Lädt und speichert, wo ich stehe. Jeder Stand kommt sofort in den Speicher, zusammengehörende Dinge immer gemeinsam. */
+
+import { spielstellen, teileEin, type Stelle } from './kern/einteilen'
+import type { Leseschwaechen } from './kern/lesen'
+import { beginneStueck, neuerTag, passeAn, verbucheDurchspielen, verbucheRepertoire, type Lernstand, type Uebungsergebnis } from './kern/lernen'
+import { liesXml } from './kern/partitur'
+import { planeTag, type Lage, type StueckLage, type Tag } from './kern/tagesplan'
+import { aendereAlles, lies } from './speicher'
+import { aendere, aktuelles, liesNoten, stueck, stuecke, tempoVon, type Stueck } from './stuecke'
+
+export interface Allgemein { aufwaermen: { datum: string; runde: number }; lesen: Leseschwaechen; leseNr: number }
+export const heute = (): string => new Date().toLocaleDateString('sv')
+
+const xmls = new Map<string, { roh: string; xml: Document }>()
+/** Die Noten eines Stücks. Es bleiben nur wenige im Arbeitsspeicher. */
+export async function notenVon(id: string): Promise<Document> {
+  const roh = await liesNoten(id)
+  if (!roh) throw new Error('Die Noten fehlen.')
+  const da = xmls.get(id)
+  if (da?.roh === roh) return da.xml
+  const xml = liesXml(roh)
+  xmls.delete(id)
+  xmls.set(id, { roh, xml })
+  if (xmls.size > 3) xmls.delete(xmls.keys().next().value!)
+  return xml
+}
+
+const REPERTOIRE_HEUTE = (tag: string) => ({ abstand: 3, faellig: tag, zuletzt: '', stelle: 0 })
+async function lernstand(s: Stueck, tag: string): Promise<Lernstand> {
+  const einteilung = teileEin(await notenVon(s.id))
+  const alt = await lies<Lernstand>(`lern:${s.id}`)
+  const l = neuerTag(alt ? passeAn(alt, einteilung) : beginneStueck(einteilung), tag)
+  return s.stand === 'fertig' ? { ...l, phase: 'fertig', repertoire: l.repertoire ?? REPERTOIRE_HEUTE(tag) } : l
+}
+
+/** Kurzer Fingerabdruck, damit fertige Stücke nicht jedes Mal neu durchgerechnet werden */
+function pruefzahl(text: string): number {
+  let h = 0
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0
+  return h
+}
+async function fertigesStueck(s: Stueck, tag: string): Promise<StueckLage | undefined> {
+  const roh = await liesNoten(s.id)
+  if (!roh) return undefined
+  const kennung = `${pruefzahl(roh)}:${s.tempo}:${JSON.stringify(s.tempi ?? 0)}`
+  const [da, alt] = await Promise.all([lies<{ kennung: string; stellen: Stelle[] }>(`stellen:${s.id}`), lies<Lernstand>(`lern:${s.id}`)])
+  if (da?.kennung === kennung && alt?.repertoire) return { id: s.id, lern: alt, stellen: da.stellen }
+  const lern = await lernstand(s, tag)
+  const stellen = spielstellen(await notenVon(s.id), lern.abschnitte, (teil) => tempoVon(s, teil))
+  await aendereAlles({ [`stellen:${s.id}`]: { kennung, stellen }, [`lern:${s.id}`]: lern })
+  return { id: s.id, lern, stellen }
+}
+
+export async function ladeLage(tag = heute()): Promise<Lage> {
+  let aktuell: StueckLage | undefined
+  for (let s = aktuelles(); s; s = aktuelles()) {
+    const lern = await lernstand(s, tag)
+    if (lern.phase !== 'fertig') { aktuell = { id: s.id, lern, stellen: [] }; break }
+    // Die letzten Übetage sind vorbei, das nächste Stück rückt nach
+    await aendere(s.id, { stand: 'fertig' }, { [`lern:${s.id}`]: lern })
+  }
+  const fertig: StueckLage[] = []
+  for (const s of stuecke()) if (s.stand === 'fertig') { const f = await fertigesStueck(s, tag); if (f) fertig.push(f) }
+  return { heute: tag, aktuell, fertig }
+}
+
+export async function ladeTag(l: Lage): Promise<Tag> {
+  const alt = await lies<Tag>('tag')
+  if (alt?.datum !== l.heute) return planeTag(l)
+  // Heute kam das erste Stück dazu oder das aktuelle wurde gelöscht: neu verteilen, die geübte Zeit bleibt
+  const passt = !!l.aktuell === alt.plan.some((p) => p.teil === 'neues')
+  return passt ? alt : { ...planeTag(l), geuebt: alt.geuebt, voll: alt.voll, gespielt: alt.gespielt }
+}
+export async function ladeAllgemein(tag: string): Promise<Allgemein> {
+  const alt = (await lies<Allgemein>('allgemein')) ?? { aufwaermen: { datum: tag, runde: 0 }, lesen: {}, leseNr: 0 }
+  return alt.aufwaermen.datum === tag ? alt : { ...alt, aufwaermen: { datum: tag, runde: alt.aufwaermen.runde + 1 } }
+}
+
+export async function sichere(daten: { tag?: Tag; allgemein?: Allgemein; stueck?: string; lern?: Lernstand }): Promise<void> {
+  const werte: Record<string, unknown> = {}
+  if (daten.tag) werte.tag = daten.tag
+  if (daten.allgemein) werte.allgemein = daten.allgemein
+  if (daten.stueck && daten.lern) werte[`lern:${daten.stueck}`] = daten.lern
+  if (daten.stueck && stueck(daten.stueck)?.stand === 'offen') await aendere(daten.stueck, { stand: 'arbeit' }, werte)
+  else await aendereAlles(werte)
+}
+
+/** Aus der Bibliothek gespielt: Fehlertakte und Repertoiretermin ja, Übezeit und „Töne sitzen“ nein. */
+export async function verbucheFreiesSpiel(id: string, e: Uebungsergebnis): Promise<void> {
+  const s = stueck(id)
+  if (!s || s.stand === 'offen') return
+  const tag = heute()
+  let l = verbucheDurchspielen(await lernstand(s, tag), {}, e, tag)
+  const alle = l.abschnitte.reduce((n, a) => n + a.takte.length, 0)
+  // Ein paar Takte sind noch kein Wiederholen
+  if (l.repertoire && s.stand === 'fertig' && new Set(e.gespielteTakte).size * 2 >= alle) l = { ...l, repertoire: verbucheRepertoire(l.repertoire, (e.richtigeToene ?? 0) / Math.max(1, e.alleToene ?? 1), tag) }
+  await sichere({ stueck: id, lern: l })
+}

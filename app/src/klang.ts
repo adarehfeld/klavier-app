@@ -40,12 +40,19 @@ export function schlage(zeit: number, betont: boolean): () => void {
   return () => { welle.disconnect() }
 }
 
-export function toene(hoehe: number, zeit: number, dauer: number): void {
+/** Die 15 Minuten sind voll: zwei leise Töne */
+export function klingeLeise(): void {
+  const t = performance.now() + 50
+  toene(79, t, 900, 0.08)
+  toene(84, t + 180, 1400, 0.08)
+}
+
+export function toene(hoehe: number, zeit: number, dauer: number, laut0 = 0.3): void {
   if (!ton) return
   const t = uhr(zeit)
   const welle = new OscillatorNode(ton, { type: 'triangle', frequency: 440 * 2 ** ((hoehe - 69) / 12) })
   const laut = new GainNode(ton, { gain: 0 })
-  laut.gain.setValueAtTime(0.3, t)
+  laut.gain.setValueAtTime(laut0, t)
   laut.gain.exponentialRampToValueAtTime(0.001, t + dauer / 1000)
   welle.connect(laut).connect(ton.destination)
   welle.start(t)
