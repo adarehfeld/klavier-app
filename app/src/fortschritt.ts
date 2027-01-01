@@ -2,8 +2,9 @@
 
 import { spielstellen, teileEin, type Stelle } from './kern/einteilen'
 import type { Leseschwaechen } from './kern/lesen'
-import { beginneStueck, neuerTag, passeAn, verbucheDurchspielen, verbucheRepertoire, type Lernstand, type Uebungsergebnis } from './kern/lernen'
+import { beginneStueck, genugGespielt, neuerTag, passeAn, verbucheDurchspielen, verbucheRepertoire, type Lernstand, type Uebungsergebnis } from './kern/lernen'
 import { liesXml } from './kern/partitur'
+import { vorgaenger } from './kern/spielplan'
 import { planeTag, type Lage, type StueckLage, type Tag } from './kern/tagesplan'
 import { aendereAlles, lies } from './speicher'
 import { aendere, aktuelles, liesNoten, stueck, stuecke, tempoVon, type Stueck } from './stuecke'
@@ -28,9 +29,10 @@ export async function notenVon(id: string): Promise<Document> {
 
 const REPERTOIRE_HEUTE = (tag: string) => ({ abstand: 3, faellig: tag, zuletzt: '', stelle: 0 })
 async function lernstand(s: Stueck, tag: string): Promise<Lernstand> {
-  const einteilung = teileEin(await notenVon(s.id))
+  const xml = await notenVon(s.id)
+  const einteilung = teileEin(xml)
   const alt = await lies<Lernstand>(`lern:${s.id}`)
-  const l = neuerTag(alt ? passeAn(alt, einteilung) : beginneStueck(einteilung), tag)
+  const l = { ...neuerTag(alt ? passeAn(alt, einteilung) : beginneStueck(einteilung), tag), vorher: vorgaenger(xml) }
   return s.stand === 'fertig' ? { ...l, phase: 'fertig', repertoire: l.repertoire ?? REPERTOIRE_HEUTE(tag) } : l
 }
 
@@ -93,6 +95,6 @@ export async function verbucheFreiesSpiel(id: string, e: Uebungsergebnis): Promi
   let l = verbucheDurchspielen(await lernstand(s, tag), {}, e, tag)
   const alle = l.abschnitte.reduce((n, a) => n + a.takte.length, 0)
   // Ein paar Takte sind noch kein Wiederholen
-  if (l.repertoire && s.stand === 'fertig' && new Set(e.gespielteTakte).size * 2 >= alle) l = { ...l, repertoire: verbucheRepertoire(l.repertoire, (e.richtigeToene ?? 0) / Math.max(1, e.alleToene ?? 1), tag) }
+  if (l.repertoire && s.stand === 'fertig' && genugGespielt(e.gespielteTakte, alle)) l = { ...l, repertoire: verbucheRepertoire(l.repertoire, (e.richtigeToene ?? 0) / Math.max(1, e.alleToene ?? 1), tag) }
   await sichere({ stueck: id, lern: l })
 }

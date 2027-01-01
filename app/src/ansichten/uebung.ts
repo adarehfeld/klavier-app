@@ -7,10 +7,10 @@ import { Folger } from '../kern/folgen'
 import type { Uebungsergebnis } from '../kern/lernen'
 import { begleitung, type Begleitton } from '../kern/mitspielen'
 import { nachKennung, takteVon } from '../kern/partitur'
-import { baueSpielplan, notenname, schlag, type Hand, type Spielplan } from '../kern/spielplan'
+import { baueSpielplan, notenname, schlag, taktfolge, type Hand, type Spielplan } from '../kern/spielplan'
 import { anmerkungen, ausErgebnis, ausWarten } from '../kern/urteil'
 import type { Melodie } from '../kern/tempo'
-import { Warten } from '../kern/warten'
+import { Warten, type Nachklang } from '../kern/warten'
 import { WERTE_AUSDRUCK, WERTE_HOEREN as W, WERTE_TAG } from '../kern/werte'
 import { schlage } from '../klang'
 import { beiVerbindung, hoere, pedalVor, pianoDa, spieleVor } from '../klavier'
@@ -39,7 +39,9 @@ export interface KurzeUebung {
   /** Ein Satz, der beim Üben stehen bleibt, zum Beispiel „Takte 9–10: linke Hand leiser“ */
   tipp?: string
   /** Sobald feststeht, ob der Durchgang gelungen ist, noch bevor die Fehler wieder verschwinden */
-  sobald?: (richtig: boolean) => void
+  sobald?: (e: KurzesErgebnis) => void
+  /** Ein Durchgang mit fester Zeit lief ab, ohne dass ich einen Ton gespielt habe. Er zählt nicht. */
+  niemandDa?: () => void
 }
 export interface KurzesErgebnis extends Uebungsergebnis { gespielt: number[]; falsch: Set<number> }
 
@@ -49,11 +51,14 @@ const ENG = { linie: 1.9, jeZeile: 3 }
 /** So lange lese ich, bevor das Vorspielen beginnt */
 const VOR_DEM_ANHOEREN = 1500
 
+/** Verzierung auf der letzten Note des vorigen Durchgangs */
+let nachklang: Nachklang | undefined
 let letzte: { xml: Document; von: number; bis: number; breite: number; zeilen: Zeile[] } | undefined
 async function zeilenFuer(u: KurzeUebung, breite: number): Promise<Zeile[]> {
   // Dieselbe Stelle noch einmal: nichts neu setzen, damit nichts flackert
   if (letzte && letzte.xml === u.xml && letzte.von === u.von && letzte.bis === u.bis && letzte.breite === breite) return letzte.zeilen
-  const takte = takteVon(u.xml).slice(u.von, u.bis + 1)
+  const alle = takteVon(u.xml)
+  const takte = taktfolge(u.xml, u.von, u.bis).map((i) => alle[i]!)
   const auftakt = takte[0]!.getAttribute('number') === '0' ? 1 : 0
   const { linie, jeZeile } = takte.length > 6 ? ENG : GROSS
   const umbrueche = takte.map((t) => t.getAttribute('id')!).filter((_, i) => i > auftakt && (i - auftakt) % jeZeile === 0)
@@ -88,7 +93,7 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
   let gespielt: Gespielt[] = []
   let falsch = new Set<number>()
   let stille = 0
-  const warten = new Warten(plan.schritte, u.ohneZurueck)
+  const warten = new Warten(plan.schritte, u.ohneZurueck, nachklang)
   const andere = u.art === 'mitspielen' ? begleitung(ganz, plan, u.hand!) : []
 
   const spaeter = (zeit: number, tun: () => void) => {
@@ -108,9 +113,10 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
   const schluss = (e: Uebungsergebnis, nach = 0) => {
     halte()
     vorbei = true
-    u.sobald?.(e.richtig)
     zeigeStelle(zeilen, [])
     const ergebnis = { ...e, gespielt: plan.schritte.flatMap((s) => s.toene.map((t) => t.hoehe)), falsch }
+    nachklang = warten.nachklang
+    u.sobald?.(ergebnis)
     if (nach) { fehlerZeit = () => fertig(ergebnis); spaeter(performance.now() + nach, fehlerZeit) } else fertig(ergebnis)
   }
   /** Läuft noch die Zeit, in der die Fehler zu sehen sind */
@@ -174,6 +180,7 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
     if (u.art === 'anhoeren') for (const p of klang.pedal) spaeter(beginn + p.zeit * ms - 20, () => { pedalGetreten = p.unten; pedalVor(p.unten, beginn + p.zeit * ms) })
     spaeter(beginn + ganz.laenge * ms + W.suchfenster, () => {
       if (u.art === 'anhoeren') { schluss({ richtig: true, fehler: [] }); return }
+      if (!gespielt.length && u.niemandDa) { halte(); u.niemandDa(); return }
       const roh = bewerteTempo(plan, gespielt, beginn, ms)
       const e = ausErgebnis(roh, taktIds, undefined, u.art === 'tempo')
       const schlecht = new Set(e.fehler.map((f) => f.takt))

@@ -4,6 +4,8 @@ export const WERTE_HOEREN = {
   akkordfenster: 150,
   /** Nach so vielen falschen Versuchen hilft die App */
   hilfeNach: 3,
+  /** So schnell folgen die Töne einer Verzierung höchstens aufeinander, danach ist es die nächste Note */
+  zierAbstand: 250,
   /** Rhythmus: erlaubte Abweichung */
   toleranz: 150,
   /** Töne, die weiter danebenliegen, gehören nicht mehr zu dieser Note */
@@ -53,6 +55,10 @@ export const WERTE_TAG = {
   freiAmAbschnitt: 600,
   abstaende: [3, 7, 14, 30, 60, 120],
   repertoireQuote: 0.9,
+  /** War die Pause länger und ist ein neuer Tag, beginnt auch ein neuer Übetag */
+  neuerTagNach: 3600,
+  /** So oft wird ein abgebrochenes Repertoirestück am selben Tag noch einmal angeboten */
+  abgebrochen: 2,
   /** Ohne einen Ton hält die Zeit an */
   pauseNach: 60,
   /** Millisekunden zwischen zwei Durchgängen */

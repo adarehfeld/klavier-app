@@ -6,10 +6,10 @@
  */
 
 import { alsTempo, merke, type Ergebnis, type Gespielt, type TaktFehler, type Treffer } from './bewerten'
-import type { Schritt, Spielplan } from './spielplan'
+import { umspielt, type Schritt, type Spielplan } from './spielplan'
 import { WERTE_HOEREN as W } from './werte'
 
-const KOSTEN = { zusatz: 1, ersatz: 1.2, ausgelassen: 1, tonFehlt: 0.5, doppelt: 0.8, spaet: 0.6, zier: 0.02, nachzuegler: 0.2, zurueck: 2, zurueckMitten: 2.4, sprung: 3.5, wiederholungWeg: 0.6 }
+const KOSTEN = { zusatz: 1, ersatz: 1.2, ausgelassen: 1, tonFehlt: 0.5, doppelt: 0.8, spaet: 0.6, zier: 0.02, vielleichtZier: 0.05, nachzuegler: 0.2, zurueck: 2, zurueckMitten: 2.4, sprung: 3.5, wiederholungWeg: 0.6 }
 const HOECHSTENS_AUSGELASSEN = 4
 const ZURUECK_SCHRITTE = 24
 
@@ -62,6 +62,7 @@ export class Folger {
     const { schritte } = this.plan
     const n = schritte.length
     const erster = !this.gespielt.length
+    const schnell = g.zeit - (this.gespielt.at(-1)?.zeit ?? -Infinity) < W.zierAbstand
     this.gespielt.push(g)
     const alt = this.#kosten
     const altBenutzt = this.#benutzt
@@ -105,7 +106,9 @@ export class Folger {
       // Weitergehen, auch über ausgelassene Schritte
       for (let r = Math.max(0, s - HOECHSTENS_AUSGELASSEN); r < s; r++) {
         if (alt[r] === Infinity) continue
-        const k = alt[r]! + fehlt(r) + (s - r - 1) * KOSTEN.ausgelassen
+        // Ein Nebenton, der zufällig auch die nächste Note ist, gehört eher noch zur Verzierung
+        const noch = schnell && r === s - 1 && umspielt(schritte[r]!) && schritte[r]!.erlaubt.includes(g.hoehe) ? KOSTEN.vielleichtZier : 0
+        const k = alt[r]! + fehlt(r) + (s - r - 1) * KOSTEN.ausgelassen + noch
         const vor = r === s - 1 ? altBenutzt[r]! : 0
         if (ton >= 0) nimm(k, r, Art.Richtig, ton, 1 << ton, vor, g.zeit)
         else if (r === s - 1) nimm(k + KOSTEN.ersatz, r, Art.Ersatz, -1, 0, vor, g.zeit)

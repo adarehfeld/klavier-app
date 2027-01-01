@@ -1,6 +1,6 @@
 /** Die Noten warten: Es geht erst weiter, wenn die richtigen Töne zusammen erklingen. */
 
-import type { Schritt, SollTon } from './spielplan'
+import { umspielt, type Schritt, type SollTon } from './spielplan'
 import { WERTE_HOEREN as W } from './werte'
 
 export type Antwort =
@@ -10,6 +10,9 @@ export type Antwort =
   | { art: 'falsch'; hilfe: boolean }       // Gesuchtes wird orange, ab dem dritten Mal mit Hilfe
   | { art: 'zurueck' }                      // gefunden, jetzt ab dem vorherigen Takt flüssig darüber
   | { art: 'ende'; richtig: boolean }
+
+/** Töne einer Verzierung, die noch nachkommen können, und wann der letzte davon klang */
+export interface Nachklang { toene: Set<number>; zeit: number }
 
 export class Warten {
   readonly schritte: Schritt[]
@@ -22,7 +25,12 @@ export class Warten {
 
   /** Beim Notenlesen geht es nach einer Korrektur einfach weiter */
   readonly #ohneZurueck: boolean
-  constructor(schritte: Schritt[], ohneZurueck = false) { this.schritte = schritte; this.#ohneZurueck = ohneZurueck }
+  /** Die Verzierung des Schritts davor. Endet ein Durchgang damit, gehört ihr Rest noch nicht zum nächsten. */
+  nachklang: Nachklang | undefined
+  readonly #geerbt: Nachklang | undefined
+  /** Dieser Ton könnte statt der nächsten Note noch zur Verzierung gehört haben */
+  #vorlaeufig: { zeit: number; zier: Nachklang } | undefined
+  constructor(schritte: Schritt[], ohneZurueck = false, nachklang?: Nachklang) { this.schritte = schritte; this.#ohneZurueck = ohneZurueck; this.nachklang = this.#geerbt = nachklang }
 
   get jetzt(): Schritt | undefined { return this.schritte[this.stelle] }
   /** Töne, die noch fehlen */
@@ -32,17 +40,33 @@ export class Warten {
   spiele(hoehe: number, zeit: number): Antwort {
     const s = this.jetzt
     if (!s) return { art: 'egal' }
+    const zier = this.nachklang
+    const dazu = !!zier?.toene.has(hoehe)
+    const gleichDanach = dazu && zeit - zier!.zeit < W.zierAbstand
+    if (dazu) zier!.zeit = zeit
+    // Ganz am Anfang eines Durchgangs: Das ist noch die Verzierung vom letzten Mal
+    if (gleichDanach && zier === this.#geerbt) return { art: 'egal' }
+    // Der Nebenton war zufällig auch die nächste Note, aber die Verzierung ging noch weiter
+    const v = this.#vorlaeufig
+    this.#vorlaeufig = undefined
+    if (v && v.zier.toene.has(hoehe) && zeit - v.zeit < W.zierAbstand && !s.toene.some((t) => t.hoehe === hoehe)) {
+      this.stelle--
+      this.#an.clear()
+      this.nachklang = { toene: v.zier.toene, zeit }
+      return { art: 'egal' }
+    }
     if (!s.toene.some((t) => t.hoehe === hoehe)) {
       if (s.erlaubt.includes(hoehe) || (this.stelle && this.schritte[this.stelle - 1]!.erlaubt.includes(hoehe))) return { art: 'egal' }
+      if (dazu && (zier !== this.#geerbt || gleichDanach)) return { art: 'egal' }
       return this.#falsch()
     }
     this.#an.set(hoehe, zeit)
     // Zu früh angeschlagene Akkordtöne zählen nicht mehr
     let verfallen = false
-    for (const [h, t] of this.#an) if (zeit - t > W.akkordfenster) { this.#an.delete(h); verfallen = true }
+    for (const [h, t] of this.#an) if (zeit - t > W.akkordfenster) { this.#an.delete(h); if (!zier?.toene.has(h)) verfallen = true }
     if (verfallen) return this.#falsch(true)
     if (this.#an.size < s.toene.length) return { art: 'teil' }
-    return this.#geschafft()
+    return this.#geschafft(zeit, gleichDanach ? zier : undefined)
   }
 
   #falsch(nurVersetzt = false): Antwort {
@@ -53,8 +77,11 @@ export class Warten {
     return { art: 'falsch', hilfe: this.#versuche >= W.hilfeNach }
   }
 
-  #geschafft(): Antwort {
+  #geschafft(zeit: number, vielleicht: Nachklang | undefined): Antwort {
+    const s = this.jetzt!
     const korrigiert = this.#versuche > 0
+    this.nachklang = umspielt(s) ? { toene: new Set([...s.erlaubt, ...s.toene.map((t) => t.hoehe)]), zeit } : undefined
+    if (vielleicht && !korrigiert) this.#vorlaeufig = { zeit, zier: vielleicht }
     this.#versuche = 0
     this.#an.clear()
     if (korrigiert && !this.#ohneZurueck) {
@@ -71,6 +98,7 @@ export class Warten {
     this.stelle = 0
     this.korrekturen = 0
     this.#versuche = 0
+    this.#vorlaeufig = undefined
     this.#an.clear()
     this.fehler.clear()
   }

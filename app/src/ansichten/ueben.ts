@@ -1,10 +1,10 @@
 /** Die Übeeinheit. Die App entscheidet, was kommt, und führt von selbst weiter. */
 
-import { ladeAllgemein, ladeLage, ladeTag, notenVon, sichere } from '../fortschritt'
+import { heute, ladeAllgemein, ladeLage, ladeTag, notenVon, sichere } from '../fortschritt'
 import { ausschnitt } from '../kern/ausschnitt'
 import { alsMs } from '../kern/bewerten'
 import { lesevorrat, leseuebung, merkeLesen, type Lesevorrat } from '../kern/lesen'
-import { aktuellerAbschnitt, verbuche, nachDurchgang, verbucheRepertoire, zielVon, type Lernstand, type StueckAufgabe, type Uebungsergebnis, type Ziel } from '../kern/lernen'
+import { aktuellerAbschnitt, verbuche, genugGespielt, nachDurchgang, verbucheRepertoire, zielVon, type Lernstand, type StueckAufgabe, type Uebungsergebnis, type Ziel } from '../kern/lernen'
 import { takteVon, teileVon } from '../kern/partitur'
 import { tonartName, tonartVon } from '../kern/setzer'
 import { baueSpielplan, schlag } from '../kern/spielplan'
@@ -51,7 +51,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
   let lauf: Lauf | undefined
   let ende = false
   let name = ''
-  let dialog: { d: HTMLDialogElement; vonSelbst: boolean } | undefined
+  let dialog: { d: HTMLDialogElement; vonSelbst: boolean; seit: number } | undefined
   let wach = bleibWach()
   let gesichert = 0
   /** Das neue Stück, an dem ich gerade gearbeitet habe. Am Ende zeigt die App, wie viel davon schon sitzt. */
@@ -85,15 +85,18 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     const d = el('dialog', { className: 'menue' })
     d.append(knopf('Weiter', () => { weckeKlang(); weiter() }, 'text'), knopf('Beenden', () => { weiter(true); return zeige(gearbeitet && stueck(gearbeitet) ? tintenblatt(gearbeitet, start) : start) }, 'text'))
     d.oncancel = (e) => { e.preventDefault(); weiter() }
-    dialog = { d, vonSelbst }
+    dialog = { d, vonSelbst, seit: Date.now() }
     document.body.append(d)
     d.showModal()
   }
   function weiter(schluss = false) {
+    // Über Nacht stehen geblieben: Heute ist ein neuer Übetag
+    const neuerTag = !!dialog && Date.now() - dialog.seit > WERTE_TAG.neuerTagNach * 1000 && heute() !== lage.heute
     dialog?.d.close()
     dialog?.d.remove()
     dialog = undefined
     if (schluss) return
+    if (neuerTag) { void zeige(ueben); return }
     wach = bleibWach()
     uhr.regung(performance.now())
     lauf?.weiter()
@@ -116,11 +119,18 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
   document.addEventListener('visibilitychange', versteckt)
 
   // Übungen ----------------------------------------------------------------------
+  /** Der Durchgang wird verbucht, sobald er feststeht. Was danach noch zu sehen ist, darf ich jederzeit verlassen. */
+  let gebucht: Promise<void> | undefined
+  const buche = (a: Aufgabe, e: KurzesErgebnis | Uebungsergebnis) => {
+    gebucht ??= verbucheAlles(a, e)
+    gebucht.catch(() => {}) // der Ablauf wartet darauf und meldet den Fehler
+    return gebucht
+  }
   const kurz = async (u: KurzeUebung) => {
     rahmen.classList.add('uebung')
     fuss.hidden = true
     return new Promise<KurzesErgebnis>((ja, nein) => {
-      kurzeUebung(flaeche, hilfe, u, ja).then((l) => { lauf = l; if (ende) l.raeume(); else if (dialog) l.haltAn() }, nein)
+      kurzeUebung(flaeche, hilfe, { ...u, niemandDa: () => pause(true) }, ja).then((l) => { lauf = l; if (ende) l.raeume(); else if (dialog) l.haltAn() }, nein)
     })
   }
   const lernVon = (id: string): Lernstand => (lage.aktuell?.id === id ? lage.aktuell : lage.fertig.find((x) => x.id === id)!).lern
@@ -142,11 +152,10 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
         ausdruck: a.zweck.was === 'ausdruck' || a.zweck.was === 'repertoire' ? { xml, melodie: s.melodie, bereiche, abschnitte: grenzen(lernVon(a.stueck), taktIds) } : undefined,
         nachher: (roh, _, ausdruck) => {
           const u = ausErgebnis(roh, taktIds, ziel)
-          if (ausdruck) {
-            u.ausdruck = mitKennungen(ausdruck, taktIds)
-            return { text: 'Weiter', tun: () => ja(u) }
-          }
-          if (u.fehler.length) return { text: 'Weiter', tun: () => ja(u) }
+          if (ausdruck) u.ausdruck = mitKennungen(ausdruck, taktIds)
+          if (a.zweck.was === 'repertoire') u.abgebrochen = !genugGespielt(u.gespielteTakte, new Set(plan.folge).size)
+          void buche(a, u)
+          if (ausdruck || u.fehler.length) return { text: 'Weiter', tun: () => ja(u) }
           ja(u)
           return undefined
         },
@@ -187,7 +196,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
         name = 'Noten lesen'
         ort.textContent = ''
         maleKopf()
-        return kurz({ xml: noten, von: 0, bis: takteVon(noten).length - 1, art: 'warten', tempo: 60, ohneZurueck: true })
+        return kurz({ xml: noten, von: 0, bis: takteVon(noten).length - 1, art: 'warten', tempo: 60, ohneZurueck: true, sobald: (e) => void buche(a, e) })
       }
       if (warm?.nr !== allgemein.warmNr) {
         const haken = Object.entries(s.lern.haken).sort((x, y) => y[1] - x[1]).map(([t]) => t)
@@ -197,13 +206,13 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
       name = `Aufwärmen in ${tonartName(u.tonart)}`
       ort.textContent = u.ausDemStueck ? wo(u.xml, u.von, u.bis, u.hand) : ''
       maleKopf()
-      const wunsch: KurzeUebung = { xml: u.xml, von: u.von, bis: u.bis, art: u.art, hand: u.hand, tempo: tempoVon(stueck(s.id)!, teil) * WERTE_UEBEN.tempo.F }
+      const wunsch: KurzeUebung = { xml: u.xml, von: u.von, bis: u.bis, art: u.art, hand: u.hand, tempo: tempoVon(stueck(s.id)!, teil) * WERTE_UEBEN.tempo.F, sobald: (e) => void buche(a, e) }
       if (u.art !== 'ausdruck') return kurz(wunsch)
       const leiser: KurzeUebung = { ...wunsch, merkmal: 'balance', bereiche, tipp: 'linke Hand leiser' }
       // Einmal am Tag zeigt die App zuerst, wie es klingen soll
       if (!balanceVorgespielt) {
         balanceVorgespielt = true
-        const e = await kurz({ ...leiser, art: 'anhoeren' })
+        const e = await kurz({ ...leiser, art: 'anhoeren', sobald: undefined })
         if (ende) return e
         lauf?.raeume()
         lauf = undefined
@@ -228,7 +237,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     maleZiel(z)
     const stelle = a.zweck.was === 'ausdrucksstelle' ? lernVon(a.stueck).ausdruck?.stelle : undefined
     return kurz({
-      sobald: (richtig) => maleZiel(z && nachDurchgang(z, richtig)),
+      sobald: (e) => { maleZiel(z && nachDurchgang(z, e.richtig)); void buche(a, e) },
       xml, von, bis, art: a.art as KurzeUebung['art'], hand: a.hand, melodie: s.melodie, bereiche, merkmal: stelle?.merkmal,
       tipp: stelle && tipp(xml, stelle), abschnitte: grenzen(lernVon(a.stueck), ids),
       imTempo: a.imTempo, tempo: tempoVon(s, teil) * (a.anteil ?? WERTE_UEBEN.tempo.mitspielen),
@@ -247,7 +256,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     }
     const s = lage.aktuell?.id === a.stueck ? lage.aktuell : lage.fertig.find((x) => x.id === a.stueck)!
     let lern = verbuche(s.lern, a, e, lage.heute)
-    if (a.zweck.was === 'repertoire' && lern.repertoire) {
+    if (a.zweck.was === 'repertoire' && lern.repertoire && !e.abgebrochen) {
       lern = { ...lern, repertoire: verbucheRepertoire(lern.repertoire, (e.richtigeToene ?? 0) / Math.max(1, e.alleToene ?? 1), lage.heute, (lern.repertoire.stelle + 1) % Math.max(1, s.stellen.length)) }
     }
     tag = verbucheTag(tag, a, e, lern)
@@ -270,11 +279,12 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
       tag = n.tag
       if (davor && !gleich(davor, n.aufgabe)) await warte(WERTE_TAG.luecke)
       if (ende) return
+      gebucht = undefined
       const e = await uebe(n.aufgabe)
       if (ende) return
       lauf?.raeume()
       lauf = undefined
-      await verbucheAlles(n.aufgabe, e)
+      await buche(n.aufgabe, e)
       if (wirdVoll(tag)) { tag = { ...tag, voll: true }; klingeLeise(); await sichere({ tag }); maleKopf() }
       if (dialog) await new Promise<void>((ja) => nachPause.push(ja))
       davor = n.aufgabe

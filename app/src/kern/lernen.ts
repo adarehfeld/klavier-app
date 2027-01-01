@@ -54,6 +54,10 @@ export interface Lernstand {
   tageAusdruck: string[]
   repertoire?: Repertoire
   ausdruck?: Ausdrucksstand
+  /** Takte, vor denen beim Spielen ein anderer kommt als in der Datei (Klammer 2). Wird beim Laden aus den Noten bestimmt. */
+  vorher?: Record<string, string>
+  /** Versuche von heute an einzelnen Takten, damit ein schwieriger Takt nicht alles andere aufhält */
+  heute?: { tag: string; versuche: Record<string, number> }
 }
 
 export type Zweck =
@@ -81,6 +85,8 @@ export interface Uebungsergebnis {
   /** Nur beim Durchspielen */
   gespielteTakte?: string[]
   vollstaendig?: boolean
+  /** Repertoire: Es war weniger als die Hälfte, das zählt nicht als Wiederholen */
+  abgebrochen?: boolean
   richtigeToene?: number
   alleToene?: number
   /** Gespieltes Tempo geteilt durch das Zieltempo */
@@ -141,6 +147,8 @@ const spanne = (a: Abschnitt): [string, string] => [a.takte[0]!, a.takte.at(-1)!
 const alleTakte = (l: Lernstand) => l.abschnitte.flatMap((a) => a.takte.map((id) => ({ id, teil: a.teil })))
 /** Der Takt und der davor, wenn er zum selben Stück gehört */
 function mitVorigem(l: Lernstand, takt: string): [string, string] {
+  const anders = l.vorher?.[takt]
+  if (anders) return [anders, takt]
   const t = alleTakte(l)
   const i = t.findIndex((x) => x.id === takt)
   return [i > 0 && t[i - 1]!.teil === t[i]!.teil ? t[i - 1]!.id : takt, takt]
@@ -149,6 +157,10 @@ const vorigerAbschnitt = (l: Lernstand, a: Abschnitt): Abschnitt | undefined => 
   const v = l.abschnitte[l.abschnitte.indexOf(a) - 1]
   return v?.teil === a.teil ? v : undefined
 }
+/** Hat dieser Takt heute oft genug nicht geklappt? Morgen kommt er wieder. War der letzte Versuch richtig, fehlt nur noch einer. */
+const vertagt = (l: Lernstand, k: string, heute: string) => l.heute?.tag === heute && (l.heute.versuche[k] ?? 0) >= W.sofortVersuche && !l.serien[k]
+/** War genug dabei, um als Wiederholen zu zählen? */
+export const genugGespielt = (gespielt: string[] | undefined, alle: number): boolean => new Set(gespielt).size * 2 >= alle
 /** Der Abschnitt, der gerade gelernt wird */
 export const aktuellerAbschnitt = (l: Lernstand): Abschnitt | undefined => l.abschnitte.find((a) => !a.gleichWie && !hatGelernt(a))
 export const istLetzterAbschnitt = (l: Lernstand): boolean => l.phase !== 'toene' || l.abschnitte.filter((a) => !a.gleichWie && !hatGelernt(a)).length <= 1
@@ -162,10 +174,10 @@ export function naechsterSchritt(l: Lernstand, stueck: string, heute: string): S
   const frueher = (tag?: string) => !tag || tag < heute
   const abfrage = l.abschnitte.find((a) => a.schritt === 'I' && frueher(a.tag))
   if (abfrage) return { art: 'tempo', stueck, takte: spanne(abfrage), anteil: W.tempo.I, zweck: { was: 'schritt', abschnitt: abfrage.takte[0]! } }
-  const verbinden = l.abschnitte.find((a) => a.schritt === 'verbinden' && frueher(a.tag))
+  const verbinden = l.abschnitte.find((a) => a.schritt === 'verbinden' && frueher(a.tag) && vorigerAbschnitt(l, a))
   const davor = verbinden && vorigerAbschnitt(l, verbinden)
   if (verbinden && davor) return { art: 'tempo', stueck, takte: [davor.takte[0]!, verbinden.takte.at(-1)!], anteil: W.tempo.verbinden, zweck: { was: 'verbinden', abschnitt: verbinden.takte[0]! } }
-  const alt = l.fehlertakte.filter((f) => f.seit < heute).sort((a, b) => b.schwere - a.schwere)[0]
+  const alt = l.fehlertakte.filter((f) => f.seit < heute && !vertagt(l, `fehlertakt:${f.takt}`, heute)).sort((a, b) => b.schwere - a.schwere)[0]
   if (alt) return fehlertaktAufgabe(l, stueck, alt.takt)
 
   const a = aktuellerAbschnitt(l)
@@ -184,8 +196,8 @@ export function naechsterSchritt(l: Lernstand, stueck: string, heute: string): S
   if (l.phase === 'ausdruck') { const x = ausdrucksAufgabe(l, stueck); if (x) return x }
   // Ganzes Stück
   if (l.phase === 'toene') {
-    const naht = l.abschnitte.find((x) => vorigerAbschnitt(l, x) && !l.uebergaenge.includes(x.takte[0]!))
-    if (naht) return { art: 'warten', stueck, takte: [vorigerAbschnitt(l, naht)!.takte.at(-1)!, naht.takte[0]!], zweck: { was: 'uebergang', takt: naht.takte[0]! } }
+    const naht = l.abschnitte.find((x) => vorigerAbschnitt(l, x) && !l.uebergaenge.includes(x.takte[0]!) && !vertagt(l, `uebergang:${x.takte[0]}`, heute))
+    if (naht) return { art: 'warten', stueck, takte: mitVorigem(l, naht.takte[0]!), zweck: { was: 'uebergang', takt: naht.takte[0]! } }
   }
   const teile = Object.entries(l.teile).sort(([xt, x], [yt, y]) => bestanden(l, xt) - bestanden(l, yt) || rang(l, x, heute) - rang(l, y, heute) || x.zuletzt - y.zuletzt)
   const [teil, t] = teile[0] ?? []
@@ -238,8 +250,11 @@ export function verbuche(alt: Lernstand, aufgabe: StueckAufgabe, e: Uebungsergeb
   if (z.was === 'stelle' || z.was === 'fehlertakt' || z.was === 'uebergang') {
     const k = `${z.was}:${z.takt}`
     const serie = e.richtig ? (l.serien[k] ?? 0) + 1 : 0
+    if (l.heute?.tag !== heute) l.heute = { tag: heute, versuche: {} }
+    l.heute.versuche[k] = (l.heute.versuche[k] ?? 0) + 1
     if (serie < W.serie.stelle) { l.serien[k] = serie; return l }
     delete l.serien[k]
+    delete l.heute.versuche[k]
     if (z.was === 'stelle') delete l.stelle
     if (z.was === 'fehlertakt') l.fehlertakte = l.fehlertakte.filter((f) => f.takt !== z.takt)
     if (z.was === 'uebergang') l.uebergaenge.push(z.takt)

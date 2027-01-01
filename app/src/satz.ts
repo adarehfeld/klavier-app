@@ -21,7 +21,7 @@ const RAND = 300 // Platz links für die Klammer, in Verovio-Einheiten
 const MM = 810 / 155 // Das iPad zeigt 810 Punkte auf 155 mm
 
 export interface TaktLage { id: string; links: number; rechts: number; oben: number; unten: number }
-export interface Zeile { bild: SVGSVGElement; hoehe: number; takte: TaktLage[]; /** Mitte jedes Notenkopfs. Einmal gemessen, denn das geht nur, solange die Zeile auf der Seite liegt. */ koepfe: Map<string, number>; /** Oberkante der Tempoangabe je Takt */ tempo: Map<string, number>; /** Maße ohne Lautstärkelinie und Beschriftung */ grund?: { viewBox: string; hoehe: number } }
+export interface Zeile { bild: SVGSVGElement; hoehe: number; takte: TaktLage[]; /** Mitte jedes Notenkopfs. Einmal gemessen, denn das geht nur, solange die Zeile auf der Seite liegt. */ koepfe: Map<string, number>; /** Oberkante von Tempoangabe und Fingersätzen je Takt */ tempo: Map<string, number>; /** Maße ohne Lautstärkelinie und Beschriftung */ grund?: { viewBox: string; hoehe: number } }
 export interface SatzWunsch {
   breite: number
   /** Abstand der Notenlinien in mm auf dem iPad. Im Druck sind es rund 1,75. */
@@ -75,7 +75,7 @@ async function setzeStueck(xml: Document, { breite, linie, umbrueche }: SatzWuns
         return {
           g, box: g.getBBox(), takte: misseTakte(g),
           koepfe: new Map([...g.querySelectorAll<SVGGElement>('g.note')].flatMap((n) => { const k = n.querySelector<SVGGElement>('.notehead')?.getBBox(); return k ? [[n.id, k.x + k.width / 2] as const] : [] })),
-          tempo: new Map([...g.querySelectorAll<SVGGElement>('g.measure g.tempo')].map((t) => [t.closest('g.measure')!.id, t.getBBox().y] as const)),
+          tempo: new Map([...g.querySelectorAll<SVGGElement>('g.measure')].map((m) => [m.id, Math.min(...[...m.querySelectorAll<SVGGElement>('g.tempo, g.fing')].map((t) => t.getBBox().y))] as const)),
         }
       })
       for (const { g, box, takte, koepfe, tempo } of gemessen) {

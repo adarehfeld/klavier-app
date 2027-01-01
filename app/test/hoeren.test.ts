@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { alsMs, bewerteTempo, type Ergebnis } from '../src/kern/bewerten'
 import { Folger } from '../src/kern/folgen'
 import { liesMusicXml } from '../src/kern/einlesen'
-import { baueSpielplan, notenname, spielfolge, type Schritt, type Spielplan } from '../src/kern/spielplan'
+import { baueSpielplan, taktfolge, notenname, spielfolge, type Schritt, type Spielplan } from '../src/kern/spielplan'
 import { ausschnitt } from '../src/kern/ausschnitt'
 import { kind, takteVon, umstaende } from '../src/kern/partitur'
 import { Warten } from '../src/kern/warten'
@@ -171,8 +171,10 @@ describe('Ausschnitt', () => {
     for (let von = 0; von < alle.length; von++) {
       const teil = ausschnitt(xml, von, Math.min(von + 1, alle.length - 1))
       const erster = takteVon(teil)[0]!
-      expect(erster.getAttribute('id')).toBe(alle[von]!.getAttribute('id'))
-      expect(umstaende(teil).get(erster)).toEqual(u.get(alle[von]!))
+      // Klammer 1 fällt weg, wenn es mit Klammer 2 weitergeht
+      const dran = taktfolge(xml, von, Math.min(von + 1, alle.length - 1))[0]!
+      expect(erster.getAttribute('id')).toBe(alle[dran]!.getAttribute('id'))
+      expect(umstaende(teil).get(erster)).toEqual(u.get(alle[dran]!))
       expect(teil.getElementsByTagName('repeat').length).toBe(0)
     }
     expect(takteVon(xml).length).toBe(alle.length)

@@ -16,6 +16,8 @@ export interface Tag {
   plan: Planteil[]
   repertoire: string[]
   gespielt: string[]
+  /** Wie oft ein Repertoirestück heute abgebrochen wurde */
+  abgebrochen?: Record<string, number>
   runde: number
   /** Die 15 Minuten sind gemeldet */
   voll: boolean
@@ -163,7 +165,11 @@ export function verbucheTag(alt: Tag, a: Aufgabe, e: Uebungsergebnis, lern?: Ler
     const takte = lern ? sofortUeben(lern, e) : []
     if (takte.length) tag.sofort = { stueck: a.stueck, takte, versuche: 0 }
     if (lern?.ausdruck?.stelle && (z.was === 'repertoire' || z.was === 'ausdruck')) tag.ausdruck = a.stueck
-    if (z.was === 'repertoire') tag.gespielt.push(a.stueck)
+    if (z.was === 'repertoire') {
+      const n = e.abgebrochen ? (tag.abgebrochen?.[a.stueck] ?? 0) + 1 : 0
+      if (n) tag.abgebrochen = { ...tag.abgebrochen, [a.stueck]: n }
+      if (!n || n >= T.abgebrochen) tag.gespielt.push(a.stueck)
+    }
     if (z.was === 'amStueck') tag.runde++
     if (tag.frei) tag.frei.erledigt = true
   }

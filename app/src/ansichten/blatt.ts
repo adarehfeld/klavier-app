@@ -158,7 +158,7 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
     warteAufStille()
   })
   const unterbrochen = () => { gedrueckt.clear(); klingt.clear(); clearTimeout(stille); folger.unterbrochen() }
-  const nichtMehrVerbunden = beiVerbindung(() => { if (!pianoDa()) unterbrochen() })
+  const nichtMehrVerbunden = beiVerbindung(() => { if (!pianoDa()) unterbrochen(); else if (!angehalten) warteAufStille() })
 
   // Solange ich nicht spiele, blättere ich durch Tippen: links zurück, sonst weiter
   flaeche.onclick = (e) => {
@@ -173,7 +173,8 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
   return {
     vonVorn,
     haltAn: () => { angehalten = true; unterbrochen() },
-    weiter: () => { angehalten = false },
+    // War ich schon fertig, kommt die Auswertung nach der Pause
+    weiter: () => { angehalten = false; warteAufStille() },
     raeume: () => {
       clearTimeout(warte)
       clearTimeout(stille)

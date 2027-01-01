@@ -94,6 +94,38 @@ function folgeImTeil(t: TaktInfo[]): number[] {
   return folge
 }
 
+/** Hat der Schritt eine Verzierung, bei der der Hauptton noch einmal kommt (Triller, Mordent, Doppelschlag)? Beim Vorschlag kommt er nur einmal. */
+export const umspielt = (s: Schritt): boolean => s.erlaubt.length > 0 && !(s.zier?.length && s.zier.every((z) => z.art === 'vorschlag'))
+
+/** Takte einer Übung in Spielreihenfolge. Geht sie über Klammer 1 hinaus, entfällt Klammer 1, denn so folgen die Takte im Stück nie aufeinander. */
+export function taktfolge(xml: Document, von: number, bis: number): number[] {
+  const t = infos(takteVon(xml).slice(von, bis + 1))
+  return t.flatMap((x, i) => {
+    if (x.klammer) {
+      let k = i + 1
+      while (t[k]?.klammer && Math.min(...t[k]!.klammer!) <= Math.max(...x.klammer)) k++
+      if (t[k]?.klammer) return []
+    }
+    return [von + i]
+  })
+}
+/** Takte, vor denen im Stück ein anderer kommt als in der Datei: der erste in Klammer 2 folgt auf den letzten vor Klammer 1 */
+export function vorgaenger(xml: Document): Record<string, string> {
+  const takte = takteVon(xml)
+  const raus: Record<string, string> = {}
+  for (const teil of teileVon(xml)) {
+    const t = infos(takte.slice(teil.von, teil.bis + 1))
+    t.forEach((x, i) => {
+      const v = t[i - 1]
+      if (!x.klammer || !v?.klammer || Math.min(...x.klammer) <= Math.max(...v.klammer)) return
+      let k = i - 1
+      while (k >= 0 && t[k]!.klammer) k--
+      if (k >= 0) raus[takte[teil.von + i]!.getAttribute('id')!] = takte[teil.von + k]!.getAttribute('id')!
+    })
+  }
+  return raus
+}
+
 const ZIERART: Record<string, Zier['art']> = { mordent: 'mordent', 'inverted-mordent': 'prall', shake: 'prall', 'trill-mark': 'triller', turn: 'doppelschlag' }
 const ZIER = ['trill-mark', 'turn', 'delayed-turn', 'inverted-turn', 'mordent', 'inverted-mordent', 'shake', 'schleifer', 'haydn']
 
@@ -105,8 +137,8 @@ export function baueSpielplan(xml: Document, wunsch: { von?: number; bis?: numbe
   const folge = ganz ? spielfolge(xml) : wunsch.wiederholungen ? teileVon(xml).flatMap((t) => {
     // Nur wenn ein Stück ganz dabei ist, gelten seine Wiederholungen
     if (t.von >= von && t.bis <= bis) return folgeImTeil(infos(takte.slice(t.von, t.bis + 1))).map((i) => i + t.von)
-    return Array.from({ length: t.bis - t.von + 1 }, (_, i) => t.von + i).filter((i) => i >= von && i <= bis)
-  }) : Array.from({ length: bis - von + 1 }, (_, i) => von + i)
+    return t.von <= bis && t.bis >= von ? taktfolge(xml, Math.max(von, t.von), Math.min(bis, t.bis)) : []
+  }) : taktfolge(xml, von, bis)
   const schritte: Schritt[] = []
   /** Gehaltene Töne: der angeschlagene Ton wird länger */
   const gehalten = new Map<string, SollTon>()
