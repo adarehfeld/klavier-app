@@ -136,7 +136,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
           const u = ausErgebnis(roh, taktIds, ziel)
           if (ausdruck) {
             u.ausdruck = mitKennungen(ausdruck, taktIds)
-            return { text: 'Weiter', tun: () => ja(u), tipp: u.ausdruck[0] && tipp(xml, u.ausdruck[0]) }
+            return { text: 'Weiter', tun: () => ja(u) }
           }
           if (u.fehler.length) return { text: 'Weiter', tun: () => ja(u) }
           ja(u)
@@ -165,6 +165,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
   const zufall = Math.random
   let vorrat: { id: string; teil: string; v: Lesevorrat } | undefined
   let warm: { nr: number; u: Aufwaermuebung; nochmal: boolean } | undefined
+  let balanceVorgespielt = false
   const uebe = async (a: Aufgabe): Promise<KurzesErgebnis | Uebungsergebnis> => {
     if (a.art === 'lesen' || a.art === 'aufwaermen') {
       const s = leitstueck(lage)!
@@ -187,7 +188,19 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
       name = `Aufwärmen in ${tonartName(u.tonart)}`
       ort.textContent = u.ausDemStueck ? wo(u.xml, u.von, u.bis, u.hand) : ''
       maleKopf()
-      return kurz({ xml: u.xml, von: u.von, bis: u.bis, art: u.art, hand: u.hand, tempo: tempoVon(stueck(s.id)!, teil) * WERTE_UEBEN.tempo.F })
+      const wunsch: KurzeUebung = { xml: u.xml, von: u.von, bis: u.bis, art: u.art, hand: u.hand, tempo: tempoVon(stueck(s.id)!, teil) * WERTE_UEBEN.tempo.F }
+      if (u.art !== 'ausdruck') return kurz(wunsch)
+      const leiser: KurzeUebung = { ...wunsch, merkmal: 'balance', bereiche, tipp: 'linke Hand leiser' }
+      // Einmal am Tag zeigt die App zuerst, wie es klingen soll
+      if (!balanceVorgespielt) {
+        balanceVorgespielt = true
+        const e = await kurz({ ...leiser, art: 'anhoeren' })
+        if (ende) return e
+        lauf?.raeume()
+        lauf = undefined
+        if (dialog) await new Promise<void>((ja) => nachPause.push(ja))
+      }
+      return kurz(leiser)
     }
     const s = stueck(a.stueck)
     if (!s) throw new Error('Das Stück fehlt.')

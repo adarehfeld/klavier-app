@@ -227,10 +227,19 @@ export class Folger {
       }
       alleMs.push(...this.#rhythmus(l.zeiten, fehler))
     })
+    // Im Werk mit mehreren Stücken: Ein Stück, das ich nur kurz angespielt habe, wird nicht bewertet
+    const teilVon = new Map(schritte.map((x) => [x.takt, x.teil] as const))
+    const takteJe = (teil: number, aus: Iterable<number>) => [...aus].filter((t) => teilVon.get(t) === teil).length
+    const weg = (takt: number) => {
+      const teil = teilVon.get(takt)!
+      return teil !== schritte[letzte]!.teil && takteJe(teil, gespielteTakte) * 2 < takteJe(teil, teilVon.keys())
+    }
+    const raus = new Set([...teilVon.keys()].filter(weg))
+    for (const t of raus) { fehler.delete(t); gespielteTakte.delete(t) }
     const mitte = median(alleMs)
     const letzterSchritt = schritte[letzte]!
     return {
-      fehler, gespielteTakte, richtigeToene: richtig, alleToene: alle, treffer: [...treffer.values()],
+      fehler, gespielteTakte, richtigeToene: richtig, alleToene: alle, treffer: [...treffer.values()].filter((t) => !raus.has(schritte[t.schritt]!.takt)),
       vollstaendig: letzterSchritt.takt === schritte.at(-1)!.takt && this.plan.folge.every((t) => gespielteTakte.has(t)),
       tempo: mitte ? alsTempo(this.plan, mitte) : undefined,
     }

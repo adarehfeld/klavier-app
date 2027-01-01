@@ -1,10 +1,13 @@
 /** Aus den Noten wird eine Liste: Was erklingt wann, Wiederholungen und Sprünge schon aufgelöst. */
 
 import { hoehe } from './bearbeiten'
+import { midi, stufeUeber, tonhoeheVon } from './setzer'
 import { teileVon, istPause, kind, kinder, system, takteVon, text, umstaende, VIERTEL, zerlege, type Umstaende } from './partitur'
 
 export type Hand = 'rechts' | 'links'
 export interface SollTon { hoehe: number; ids: string[]; hand: Hand; dauer: number }
+/** Eine Verzierung am Ton mit dieser Höhe. `toene` sind die Vorschlagsnoten oder die Nachbartöne, der obere zuerst. */
+export interface Zier { art: 'vorschlag' | 'mordent' | 'prall' | 'triller' | 'doppelschlag'; hoehe: number; toene: number[] }
 export interface Schritt {
   /** Beginn in Teilen (48 je Viertel), ab dem Anfang der Liste */
   zeit: number
@@ -18,6 +21,7 @@ export interface Schritt {
   /** Nachbartöne und Vorschläge, die hier kein Fehler sind */
   erlaubt: number[]
   fermate: boolean
+  zier?: Zier[]
 }
 export interface Spielplan { schritte: Schritt[]; folge: number[]; /** Beginn jedes gespielten Takts in Teilen */ anfaenge: number[]; laenge: number; umstaende: Umstaende[]; rubato: Set<number> }
 
@@ -90,6 +94,7 @@ function folgeImTeil(t: TaktInfo[]): number[] {
   return folge
 }
 
+const ZIERART: Record<string, Zier['art']> = { mordent: 'mordent', 'inverted-mordent': 'prall', shake: 'prall', 'trill-mark': 'triller', turn: 'doppelschlag' }
 const ZIER = ['trill-mark', 'turn', 'delayed-turn', 'inverted-turn', 'mordent', 'inverted-mordent', 'shake', 'schleifer', 'haydn']
 
 export function baueSpielplan(xml: Document, wunsch: { von?: number; bis?: number; hand?: Hand; wiederholungen?: boolean } = {}): Spielplan {
@@ -145,6 +150,13 @@ export function baueSpielplan(xml: Document, wunsch: { von?: number; bis?: numbe
             else sch.toene.push(ton = { hoehe: h, ids: [id], hand: system(n) === '2' ? 'links' : 'rechts', dauer: e.dauer })
             if (no && kinder(no, 'ornaments').some((o) => [...o.children].some((k) => ZIER.includes(k.tagName)))) sch.erlaubt.push(h - 2, h - 1, h + 1, h + 2)
             sch.erlaubt.push(...vorschlaege)
+            for (const k of no ? kinder(no, 'ornaments').flatMap((o) => [...o.children]) : []) {
+              const art = ZIERART[k.tagName]
+              const nachbar = (um: number) => midi(stufeUeber(tonhoeheVon(n), um, u.get(takt)!.quinten))
+              if (art) (sch.zier ??= []).push({ art, hoehe: h, toene: art === 'mordent' ? [nachbar(-1)] : art === 'doppelschlag' ? [nachbar(1), nachbar(-1)] : [nachbar(1)] })
+            }
+            // Bei einem Akkord gehört der Vorschlag nur zu einem Ton
+            if (vorschlaege.length && n === toene[0]) (sch.zier ??= []).push({ art: 'vorschlag', hoehe: h, toene: [...vorschlaege] })
           }
           if (bogen.includes('start')) gehalten.set(schluessel, ton!)
           else gehalten.delete(schluessel)

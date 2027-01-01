@@ -81,6 +81,8 @@ export const WERTE_AUSDRUCK = {
   /** Letztes gegen erstes Viertel der Stelle */
   crescendo: 10,
   pedal: 350,
+  /** Nebentöne einer Verzierung: so weit vor dem Ton, danach, und Vorschläge höchstens so viel zu spät */
+  zierVorher: 700, zierNachher: 900, zierGleichzeitig: 60,
   /** So viel von einer Stelle muss richtig gespielt sein, damit sie zählt */
   genugGehoert: 0.7,
   /** Übungsstellen sind höchstens so lang */
@@ -103,6 +105,8 @@ export const WERTE_VORSPIEL = {
   /** Zusatz am Höhepunkt und am letzten Ton eines Bogens */
   hoehepunkt: 3, phrasenende: -5,
   crescendo: 14,
+  /** Länge eines Nebentons in Verzierungen, in Millisekunden */
+  zierton: 110,
 }
 /** Kalibrieren: so viele Töne je Lautstärke, und so weit müssen leise, mittel und laut mindestens auseinanderliegen */
 export const WERTE_KALIBRIEREN = { toene: 5, abstand: 6 }

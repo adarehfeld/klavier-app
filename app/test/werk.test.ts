@@ -5,6 +5,7 @@ import { angabenAusName, fuegeSeitenZusammen, liesMusicXml } from '../src/kern/e
 import { Folger } from '../src/kern/folgen'
 import { takteVon, teileVon } from '../src/kern/partitur'
 import { baueSpielplan, spielfolge } from '../src/kern/spielplan'
+import { anmerkungen } from '../src/kern/urteil'
 import { melodieAus, tempiAus } from '../src/kern/tempo'
 import { ausNoten, STARTTEMPO } from '../src/stuecke'
 import { lade } from './hilfe'
@@ -32,6 +33,26 @@ describe('Werk aus mehreren Stücken', () => {
     expect(ausNoten(xml, { tempo: STARTTEMPO, melodie: 'rechts' })).toEqual({ tempo: 96, melodie: 'beide', tempi: [{ name: '1', tempo: 96 }, { name: '2a', tempo: 96 }, { name: '3', tempo: 104 }] })
     // Von Hand eingetragenes bleibt
     expect(ausNoten(xml, { tempo: 60, tempi: [{ name: '3', tempo: 70 }], melodie: 'links' })).toEqual({ tempo: 60, melodie: 'links', tempi: [{ name: '1', tempo: 96 }, { name: '2a', tempo: 96 }, { name: '3', tempo: 70 }] })
+  })
+  it('bewertet ein nur kurz angespieltes Stück nicht mit', () => {
+    const xml = werk()
+    const plan = baueSpielplan(xml)
+    const [a, b] = [plan.schritte.findIndex((s) => s.teil === 1), plan.schritte.findLastIndex((s) => s.teil === 1)]
+    for (const start of [0, a]) {
+      const f = new Folger(plan, start)
+      for (const g of [...spiele(plan, { bis: 1 }), ...spiele(plan, { von: a, bis: b, beginn: 5000 })]) f.spiele(g)
+      const e = f.werteAus()
+      expect([...e.fehler.keys()].filter((t) => t < 2)).toEqual([])
+      expect([...new Set(e.treffer.map((t) => plan.schritte[t.schritt]!.teil))]).toEqual([1])
+    }
+  })
+  it('sagt zu jeder Stelle, was war', () => {
+    const f = (noten: string[], zusatz = 0, mehr = {}) => ({ noten: new Set(noten), zusatz, rhythmus: false, gestockt: false, ...mehr })
+    const ids = ['a', 'b', 'c', 'd']
+    const a = { geprueft: new Set<never>(), befunde: [{ merkmal: 'balance' as const, zeige: [1, 2] as [number, number], uebe: [1, 2] as [number, number], tipp: 'linke Hand leiser', schwere: 1 }] }
+    expect(anmerkungen(new Map([[0, f(['n1'], 1)], [1, f([], 0, { rhythmus: true })], [2, f([], 0, { rhythmus: true })], [3, f(['n2', 'n3'], 0, { gestockt: true })]]), a, ids)).toEqual([
+      { takte: ['a'], text: 'falscher Ton' }, { takte: ['b', 'c'], text: 'Rhythmus ungenau' }, { takte: ['d'], text: 'Töne fehlen' }, { takte: ['d'], text: 'gestockt' }, { takte: ['b', 'c'], text: 'linke Hand leiser' },
+    ])
   })
   it('eine Seite ohne Schluss davor geht im selben Stück weiter', () => {
     const { xml } = fuegeSeitenZusammen([seite(takt('CDEF', kopf, 'teil-vielleicht="4"')), seite(takt('CDEF', kopf, 'teil-vielleicht=""'))])

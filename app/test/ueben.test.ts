@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { bewerteAusdruck } from '../src/kern/ausdruck'
 import { alsMs, bewerteTempo } from '../src/kern/bewerten'
 import { spielstellen, teileEin } from '../src/kern/einteilen'
 import { Folger } from '../src/kern/folgen'
@@ -291,7 +292,7 @@ describe('Aufwärmen und Notenlesen', () => {
   const xml = lade('abendgang')
   const w = { xml, teil: '', tonart: tonartVon(xml), haken: [] as string[], variante: 0 }
   it('bleibt in den Grenzen von Stufe 1', () => {
-    for (let q = -6; q <= 6; q++) for (const moll of [false, true]) for (let variante = 0; variante < 24; variante++) {
+    for (let q = -6; q <= 6; q++) for (const moll of [false, true]) for (let variante = moll ? 12 : 0; variante < (moll ? 24 : 12); variante++) {
       const tonart = { ...w.tonart, quinten: q, moll, ...(({ grundton, alter }) => ({ grundton, alter }))(tonartAusTest(q, moll)) }
       for (const a of aufwaermen({ ...w, tonart, variante })) {
         if (a.ausDemStueck) continue
@@ -304,6 +305,21 @@ describe('Aufwärmen und Notenlesen', () => {
         for (const t of takteVon(a.xml)) expect(u.get(t)!.quinten).toBe(a.name === 'rhythmus' ? w.tonart.quinten : a.tonart.quinten)
         expect(Math.abs(a.tonart.quinten)).toBeLessThanOrEqual(Math.max(3, Math.abs(q)))
       }
+    }
+  })
+  it('übt jedes dritte Mal die leise linke Hand und hört sie', () => {
+    const namen = Array.from({ length: 18 }, (_, nr) => aufwaermuebung(1, w, nr).name)
+    expect(namen.filter((n) => n === 'balance').length).toBeGreaterThanOrEqual(6)
+    for (let variante = 0; variante < 4; variante++) for (const a of aufwaermen({ ...w, variante }).filter((x) => x.name === 'balance')) {
+      const plan = baueSpielplan(a.xml)
+      const offen = (links: number) => {
+        const f = new Folger(plan)
+        for (const g of spiele(plan, { staerke: (t) => (t.hand === 'rechts' ? 62 : links) })) f.spiele(g)
+        const e = bewerteAusdruck({ xml: a.xml, plan, treffer: f.werteAus().treffer, melodie: 'rechts' })
+        expect(e.geprueft.has('balance')).toBe(true)
+        return e.befunde.filter((b) => b.merkmal === 'balance').length
+      }
+      expect([offen(44), offen(64) > 0]).toEqual([0, true])
     }
   })
   it('bringt bei jedem Durchgang etwas anderes', () => {

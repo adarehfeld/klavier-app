@@ -1,6 +1,6 @@
 /** Eine kurze Übung, ein Durchgang: Anhören, Noten warten, Mitspielen oder mit Metronom. */
 
-import { bewerteAusdruck, lautstaerkelinie, vortrag, type Bereiche, type Merkmal, type Pedalweg } from '../kern/ausdruck'
+import { bewerteAusdruck, lautstaerkelinie, verziert, vortrag, type Bereiche, type Merkmal, type Pedalweg } from '../kern/ausdruck'
 import { ausschnitt } from '../kern/ausschnitt'
 import { alsMs, bewerteTempo, type Gespielt } from '../kern/bewerten'
 import { Folger } from '../kern/folgen'
@@ -8,14 +8,14 @@ import type { Uebungsergebnis } from '../kern/lernen'
 import { begleitung, type Begleitton } from '../kern/mitspielen'
 import { nachKennung, takteVon } from '../kern/partitur'
 import { baueSpielplan, notenname, schlag, type Hand, type Spielplan } from '../kern/spielplan'
-import { ausErgebnis, ausWarten } from '../kern/urteil'
+import { anmerkungen, ausErgebnis, ausWarten } from '../kern/urteil'
 import type { Melodie } from '../kern/tempo'
 import { Warten } from '../kern/warten'
 import { WERTE_AUSDRUCK, WERTE_HOEREN as W, WERTE_TAG } from '../kern/werte'
 import { schlage } from '../klang'
 import { beiVerbindung, hoere, pedalVor, pianoDa, spieleVor } from '../klavier'
 import { el } from '../oberflaeche'
-import { faerbe, loescheFehler, loescheLautstaerke, setze, zeigeFehler, zeigeLautstaerke, zeigeStelle, type Zeile } from '../satz'
+import { beschrifte, faerbe, loescheFehler, raeumeUnten, setze, zeigeFehler, zeigeLautstaerke, zeigeStelle, type Zeile } from '../satz'
 
 /** Was gerade läuft und angehalten werden kann */
 export interface Lauf { haltAn(): void; weiter(): void; raeume(): void }
@@ -71,7 +71,7 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
   const mitZeit = u.art === 'anhoeren' || u.art === 'tempo' || !!u.imTempo
   const zeilen = await zeilenFuer(u, flaeche.clientWidth)
   loescheFehler(zeilen)
-  loescheLautstaerke(zeilen)
+  raeumeUnten(zeilen)
   zeigeStelle(zeilen, [])
   hilfe.classList.toggle('tipp', !!u.tipp)
   hilfe.textContent = u.tipp ?? ''
@@ -113,7 +113,10 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
   /** Läuft noch die Zeit, in der die Fehler zu sehen sind */
   let fehlerZeit: (() => void) | undefined
   const klinge = (b: Begleitton[], ab: number) => {
-    for (const { ton, nach } of b) spaeter(ab + nach * ms - 20, () => spieleVor(ton.hoehe, ton.dauer * ms * (klang.laenge.get(ton) ?? 0.92), klang.staerke.get(ton), ab + nach * ms))
+    for (const { ton, nach } of b) for (const k of verziert(ton, klang.zier.get(ton), ton.dauer * ms * (klang.laenge.get(ton) ?? 0.92))) {
+      const zeit = ab + nach * ms + k.ab
+      spaeter(zeit - 20, () => spieleVor(k.hoehe, k.dauer, klang.staerke.get(ton), zeit))
+    }
   }
 
   // Noten warten ---------------------------------------------------------------
@@ -172,6 +175,8 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
       const e = ausErgebnis(roh, taktIds, undefined, u.art === 'tempo')
       const schlecht = new Set(e.fehler.map((f) => f.takt))
       zeigeFehler(zeilen, new Map([...roh.fehler].map(([t, f]) => [taktIds[t]!, f.noten] as const).filter(([id]) => schlecht.has(id))))
+      beschrifte(zeilen, anmerkungen(new Map([...roh.fehler].filter(([t]) => schlecht.has(taktIds[t]!))), undefined, taktIds))
+      passeEin(flaeche)
       schluss(e, e.richtig ? 0 : WERTE_TAG.fehlerZeigen)
     })
   }
@@ -184,7 +189,7 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
     // Ein einzelner Ton zwischendurch ist noch kein Versuch
     if (folger.gespielt.length < Math.min(3, plan.schritte.length)) { folger = new Folger(plan); return }
     const roh = folger.werteAus()
-    const a = bewerteAusdruck({ xml: u.xml, plan, treffer: roh.treffer, melodie: u.melodie ?? 'rechts', bereiche: u.bereiche, pedal, abschnitte: u.abschnitte })
+    const a = bewerteAusdruck({ xml: u.xml, plan, treffer: roh.treffer, gespielt: folger.gespielt, melodie: u.melodie ?? 'rechts', bereiche: u.bereiche, pedal, abschnitte: u.abschnitte })
     const offen = a.befunde.filter((b) => b.merkmal === u.merkmal)
     // Fehlt zu viel, lässt sich nichts sagen. Dann zählt es nicht als gut.
     const richtig = !offen.length && a.geprueft.has(u.merkmal!) && roh.richtigeToene >= roh.alleToene * WERTE_AUSDRUCK.genugGehoert
@@ -192,6 +197,7 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
     for (const b of offen) for (let t = b.zeige[0]; t <= b.zeige[1]; t++) auffaellig.set(taktIds[t]!, new Set())
     zeigeFehler(zeilen, auffaellig)
     zeigeLautstaerke(zeilen, lautstaerkelinie(plan, roh.treffer))
+    beschrifte(zeilen, anmerkungen(new Map(), { ...a, befunde: offen }, taktIds))
     passeEin(flaeche)
     schluss({ richtig, fehler: [] }, richtig ? WERTE_AUSDRUCK.zeigenGut : WERTE_AUSDRUCK.zeigen)
   }
@@ -226,6 +232,7 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
       gespielt = []
       falsch = new Set()
       loescheFehler(zeilen)
+      raeumeUnten(zeilen)
       zeigeStelle(zeilen, [])
       // Mitspielen geht nur mit Piano, sonst wartet die Übung darauf
       if (u.art !== 'anhoeren' && !pianoDa()) return

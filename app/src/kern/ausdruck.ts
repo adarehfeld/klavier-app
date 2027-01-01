@@ -4,13 +4,13 @@
  * Geprüft wird nur, was in den Noten steht oder immer gilt. Klangschönheit und freies Tempo sind nicht messbar.
  */
 
-import type { Treffer } from './bewerten'
+import type { Gespielt, Treffer } from './bewerten'
 import { istPause, kind, kinder, system, takteVon, teileVon, zerlege, type Ereignis } from './partitur'
-import type { Hand, Schritt, SollTon, Spielplan } from './spielplan'
+import type { Hand, Schritt, SollTon, Spielplan, Zier } from './spielplan'
 import { melodieAusTakt, type Melodie } from './tempo'
 import { WERTE_AUSDRUCK as W, WERTE_VORSPIEL as V } from './werte'
 
-export type Merkmal = 'balance' | 'gleichmaessig' | 'phrase' | 'legato' | 'staccato' | 'lautleise' | 'verlauf' | 'pedal'
+export type Merkmal = 'balance' | 'gleichmaessig' | 'phrase' | 'legato' | 'staccato' | 'lautleise' | 'verlauf' | 'pedal' | 'verzierung'
 export interface Bereich { leise: number; mittel: number; laut: number }
 /** Wie kräftig ich selbst leise, mittel und laut spiele, je Hand */
 export type Bereiche = Record<Hand, Bereich>
@@ -159,6 +159,8 @@ export interface AusdruckWunsch {
   xml: Document
   plan: Spielplan
   treffer: Treffer[]
+  /** Alles, was ich gespielt habe. Nur damit lassen sich Verzierungen prüfen. */
+  gespielt?: Gespielt[]
   melodie: Melodie
   pedal?: Pedalweg[]
   bereiche?: Bereiche
@@ -277,7 +279,7 @@ export function bewerteAusdruck(w: AusdruckWunsch): Ausdruck {
     const gipfel = Math.max(...reihe.slice(0, -1).flatMap((x) => stark(x.ton) ?? []))
     const zuviel = ende - (gipfel - W.phrase)
     const takt = schritte[letzter.i]!.takt
-    if (zuviel > 0) melde('phrase', [takt, takt], [Math.max(schritte[reihe[0]!.i]!.takt, takt - W.hoechstensTakte + 1), takt], 'letzten Ton leiser', 0.3 + zuviel / 20)
+    if (zuviel > 0) melde('phrase', [takt, takt], [Math.max(schritte[reihe[0]!.i]!.takt, takt - W.hoechstensTakte + 1), takt], 'letzter Ton leiser', 0.3 + zuviel / 20)
   }
   for (const b of v.boegen) if (b.ids.length >= 3 && melodieHand(Math.floor(b.bis / 10_000), b.hand)) for (const reihe of male(b.ids)) pruefePhrase(reihe)
   for (const [von, bis] of w.abschnitte ?? []) {
@@ -312,7 +314,7 @@ export function bewerteAusdruck(w: AusdruckWunsch): Ausdruck {
     if (!paare) continue
     geprueft.add('legato')
     const takte: [number, number] = [schritte[reihe[0]!.i]!.takt, schritte[reihe.at(-1)!.i]!.takt]
-    if (luecken / paare > W.legatoAnteil) melde('legato', takte, takte, `${HAND[b.hand]} gebunden`, (luecken / paare) * Math.min(2, groesste / (2 * W.legatoLuecke)))
+    if (luecken / paare > W.legatoAnteil) melde('legato', takte, takte, `${HAND[b.hand]} ohne Lücken binden`, (luecken / paare) * Math.min(2, groesste / (2 * W.legatoLuecke)))
   }
 
   // Staccato
@@ -426,8 +428,32 @@ export function bewerteAusdruck(w: AusdruckWunsch): Ausdruck {
   })
   for (const [takt, x] of pedalTakte) if (x.falsch * 2 > x.alle) melde('pedal', [takt, takt], [takt, Math.min(takt + 1, Math.max(...plan.folge))], 'Pedal wie notiert', 0.5 + 0.5 * (x.falsch / x.alle))
 
+  // Verzierungen: Kamen die richtigen Nebentöne, kurz vor oder gleich nach dem Ton?
+  if (w.gespielt) {
+    const benutzt = new Set(w.treffer.map((t) => t.g))
+    const uebrig = w.gespielt.filter((g) => !benutzt.has(g))
+    const teile = teileVon(xml)
+    schritte.forEach((s) => {
+      for (const z of s.zier ?? []) {
+        const haupt = gespielt.get(s.toene.find((t) => t.hoehe === z.hoehe)!)?.g
+        if (!haupt) continue
+        geprueft.add('verzierung')
+        const nah = uebrig.filter((g) => g.zeit > haupt.zeit - W.zierVorher && g.zeit < haupt.zeit + (z.art === 'vorschlag' ? W.zierGleichzeitig : W.zierNachher))
+        // Ob Halbton oder Ganzton, bleibt offen: Ein kleines Vorzeichen über der Verzierung kennt die App nicht
+        const da = (um: 1 | -1) => nah.some((g) => (g.hoehe - z.hoehe) * um >= 1 && (g.hoehe - z.hoehe) * um <= 2)
+        const gut = z.art === 'vorschlag' ? z.toene.every((h) => nah.some((g) => g.hoehe === h)) : z.art === 'mordent' ? da(-1) : z.art === 'doppelschlag' ? da(1) && da(-1) : da(1)
+        if (gut) continue
+        const name = ZIERNAME[z.art]
+        const verkehrt = z.art === 'mordent' ? da(1) : z.art !== 'vorschlag' && z.art !== 'doppelschlag' && da(-1)
+        melde('verzierung', [s.takt, s.takt], [Math.max(teile[s.teil]!.von, plan.folge[0]!, s.takt - 1), s.takt], verkehrt ? `${name} mit dem Ton ${z.art === 'mordent' ? 'darunter' : 'darüber'}` : `${name} fehlt`, 0.6)
+      }
+    })
+  }
+
   return { befunde: zusammengefasst(befunde).sort((a, b) => b.schwere - a.schwere), geprueft }
 }
+
+const ZIERNAME: Record<Zier['art'], string> = { vorschlag: 'Vorschlag', mordent: 'Mordent', prall: 'Pralltriller', triller: 'Triller', doppelschlag: 'Doppelschlag' }
 
 const teilVon = (xml: Document, takt: number) => teileVon(xml).findIndex((t) => takt >= t.von && takt <= t.bis)
 
@@ -463,7 +489,7 @@ export function lautstaerkelinie(plan: Spielplan, treffer: Treffer[]): Linienpun
 
 // Vorspielen ------------------------------------------------------------------------
 
-export interface Vortrag { staerke: Map<SollTon, number>; /** Anteil der notierten Dauer */ laenge: Map<SollTon, number>; pedal: { zeit: number; unten: boolean }[] }
+export interface Vortrag { staerke: Map<SollTon, number>; /** Anteil der notierten Dauer */ laenge: Map<SollTon, number>; zier: Map<SollTon, Zier>; pedal: { zeit: number; unten: boolean }[] }
 /** So spielt die App eine Stelle vor: so, wie sie klingen soll, aber insgesamt eher leise. */
 export function vortrag(xml: Document, plan: Spielplan, melodie: Melodie, abschnitte: [number, number][] = []): Vortrag {
   const v = vorgabenAus(xml, melodie)
@@ -514,7 +540,20 @@ export function vortrag(xml: Document, plan: Spielplan, melodie: Melodie, abschn
     for (const t of s?.toene ?? []) if (t.hand === wo && !t.ids.some((id) => bogenVon.has(id) || v.akzente.has(id)) && !v.verlaeufe.some((x) => x.richtung > 0 && ort(bis, 0) <= x.bis && ort(bis + 1, 0) > x.von)) staerke.set(t, Math.max(10, staerke.get(t)! + V.phrasenende - 1))
   })
   const pedal = v.pedal.flatMap((p) => plan.folge.flatMap((takt, f) => (takt === Math.floor(p.ort / 10_000) ? [{ zeit: plan.anfaenge[f]! + (p.ort % 10_000), unten: p.unten }] : []))).sort((a, b) => a.zeit - b.zeit || Number(a.unten) - Number(b.unten))
-  return { staerke, laenge, pedal }
+  const zier = new Map(plan.schritte.flatMap((s) => (s.zier ?? []).map((z) => [s.toene.find((t) => t.hoehe === z.hoehe)!, z] as const)))
+  return { staerke, laenge, zier, pedal }
+}
+
+/** Die Töne, mit denen die App einen Ton samt Verzierung vorspielt. `ab` und `dauer` in Millisekunden. */
+export function verziert(ton: SollTon, z: Zier | undefined, dauer: number): { hoehe: number; ab: number; dauer: number }[] {
+  const ganz = { hoehe: ton.hoehe, ab: 0, dauer }
+  if (!z) return [ganz]
+  if (z.art === 'vorschlag') return [...z.toene.map((hoehe, i) => ({ hoehe, ab: (i - z.toene.length) * V.zierton, dauer: V.zierton })), ganz]
+  const neben = z.toene[0]!
+  const folge = z.art === 'doppelschlag' ? [neben, ton.hoehe, z.toene[1]!] : z.art === 'triller' ? Array.from({ length: 2 * Math.max(1, Math.floor((dauer * 0.6) / V.zierton / 2)) }, (_, i) => (i % 2 ? neben : ton.hoehe)) : [ton.hoehe, neben]
+  // Auf kurzen Tönen geht die Verzierung schneller
+  const je = Math.min(V.zierton, dauer / (folge.length + 1))
+  return [...folge.map((hoehe, i) => ({ hoehe, ab: i * je, dauer: je })), { hoehe: ton.hoehe, ab: folge.length * je, dauer: dauer - folge.length * je }]
 }
 
 // Kalibrieren -----------------------------------------------------------------------

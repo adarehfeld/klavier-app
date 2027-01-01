@@ -15,8 +15,9 @@ export interface AufwaermWunsch {
   variante: number
 }
 export interface Aufwaermuebung {
-  name: 'fuenf' | 'tonleiter' | 'dreiklang' | 'begleitung' | 'rhythmus' | 'haken'
-  art: 'warten' | 'tempo'
+  name: 'balance' | 'fuenf' | 'tonleiter' | 'dreiklang' | 'begleitung' | 'rhythmus' | 'haken'
+  /** Beim Ausdruck zählt nur, ob die linke Hand leiser ist als die rechte */
+  art: 'warten' | 'tempo' | 'ausdruck'
   xml: Document
   von: number
   bis: number
@@ -136,6 +137,31 @@ function dreiklang({ tonart, variante: v }: AufwaermWunsch): Aufwaermuebung {
   return eigene(waehle(arten, v)(), t, 'dreiklang')
 }
 
+/** Linke Hand leiser als die rechte. Sie fängt mit liegenden Tönen an und bekommt nach und nach mehr zu tun. */
+const balance = (platz: number) => ({ tonart, variante }: AufwaermWunsch): Aufwaermuebung => {
+  const v = variante * 3 + platz
+  const t = verwandt(tonart, Math.floor(v / 2))
+  const r = (stufen: number[], dauer = 48) => stufen.map((n) => klang(stufeUeber(lage(t, 'rechts'), n, t.quinten), dauer))
+  const l = (stufen: number[], dauer = 48) => stufen.map((n) => klang(stufeUeber(lage(t, 'links'), n, t.quinten), dauer))
+  const griff = (stufen: number[], dauer: number) => klang(stufen.map((n) => stufeUeber(lage(t, 'links'), n, t.quinten)), dauer)
+  const weg = waehle(WEGE, v)
+  const melodie = [weg.slice(0, 4), weg.slice(4)]
+  const ruhig = [[weg[0]!, weg[2]!], [weg[4]!, weg[6]!]]
+  const schluss: Takt = { rechts: r([weg[0]!], 192), links: l([0], 192) }
+  const arten: (() => Takt[])[] = [
+    () => melodie.map((m, i) => ({ rechts: r(m), links: l([i ? 4 : 0], 192) })),
+    () => melodie.map((m, i) => ({ rechts: r(m), links: l(i ? [4, 2] : [0, 2], 96) })),
+    () => melodie.map((m) => ({ rechts: r(m), links: l(m) })),
+    () => ruhig.map((m) => ({ rechts: r(m, 96), links: l([0, 4, 2, 4]) })),
+    () => melodie.map((m) => ({ rechts: r(m), links: [griff([0, 2, 4], 192)] })),
+    () => ruhig.map((m) => ({ rechts: r(m, 96), links: [griff([0, 4], 48), griff([2, 4], 48), griff([0, 4], 48), griff([2, 4], 48)] })),
+  ]
+  const kurz = waehle(arten, v)()
+  const u = eigene([...kurz, ...kurz, schluss], t, 'balance')
+  for (const x of takteVon(u.xml)) x.setAttribute('melodie', 'rechts')
+  return { ...u, art: 'ausdruck' }
+}
+
 const ereignisse = (takt: Element, staff: string): Ereignis[] =>
   zerlege(takt).stimmen.flatMap((s) => s.ereignisse).filter((e) => e.dauer && !istPause(e.noten[0]!) && system(e.noten[0]!) === staff).sort((a, b) => a.start - b.start)
 
@@ -229,6 +255,7 @@ function hakelstelle({ xml, tonart, haken, variante }: AufwaermWunsch): Aufwaerm
   return { name: 'haken', art: 'warten', xml, von: anfang ? i : i - 1, bis: i, tonart, ausDemStueck: true }
 }
 
-const ALLE = [fuenfFinger, begleitmuster, tonleiter, hakelstelle, dreiklang, rhythmus]
+// Jede dritte Übung ist für die leise linke Hand
+const ALLE = [fuenfFinger, balance(0), begleitmuster, tonleiter, balance(1), hakelstelle, dreiklang, balance(2), rhythmus]
 /** Welche Übungen gerade möglich sind, in der Reihenfolge, in der sie sich abwechseln */
 export const aufwaermen = (w: AufwaermWunsch): Aufwaermuebung[] => ALLE.flatMap((f) => f(w) ?? [])

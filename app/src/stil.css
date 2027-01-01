@@ -97,6 +97,7 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .zeile .fehlerstrich { fill: var(--fehler); stroke: none; }
 .zeile .lautstaerke { fill: none; stroke: var(--tinte); stroke-linejoin: round; stroke-linecap: round; }
 .zeile .lautstaerke.links { stroke: #A9A497; }
+.zeile .anmerkung { fill: var(--fehler); stroke: none; }
 .zeile .stelle { fill: #ECE9E1; stroke: none; }
 .zeile .fehler, .zeile .fehler * { fill: var(--fehler); stroke: var(--fehler); }
 .zeile .andere, .zeile .andere * { color: #A9A497; fill: #A9A497; }

@@ -5,10 +5,11 @@ import type { Ergebnis, Gespielt } from '../kern/bewerten'
 import { Folger } from '../kern/folgen'
 import type { Spielplan } from '../kern/spielplan'
 import { bildeBloecke, blaettere, type Haelften } from '../kern/umblaettern'
+import { anmerkungen } from '../kern/urteil'
 import { WERTE_HOEREN } from '../kern/werte'
 import { beiVerbindung, hoere, pianoDa } from '../klavier'
 import { el, knopf } from '../oberflaeche'
-import { loescheFehler, loescheLautstaerke, setze, zeigeFehler, zeigeLautstaerke, type Zeile } from '../satz'
+import { beschrifte, loescheFehler, raeumeUnten, setze, zeigeFehler, zeigeLautstaerke, type Zeile } from '../satz'
 import type { Lauf } from './uebung'
 
 const LINIE = 1.75
@@ -27,8 +28,8 @@ export interface BlattWunsch {
   jeTeil: boolean
   /** Soll auch der Ausdruck bewertet und gezeigt werden? */
   ausdruck?: Pick<AusdruckWunsch, 'xml' | 'melodie' | 'bereiche' | 'abschnitte'>
-  /** Nach dem Spielen. Zurück kommen der Knopf unten rechts und ein Satz dazu, oder nichts, wenn es von selbst weitergeht. */
-  nachher: (e: Ergebnis, folger: Folger, ausdruck?: Ausdruck) => { text: string; tun: () => void; tipp?: string } | undefined
+  /** Nach dem Spielen. Zurück kommt der Knopf unten rechts oder nichts, wenn es von selbst weitergeht. */
+  nachher: (e: Ergebnis, folger: Folger, ausdruck?: Ausdruck) => { text: string; tun: () => void } | undefined
 }
 export interface Blatt extends Lauf { vonVorn(schritt: number): void }
 
@@ -87,11 +88,18 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
     const platz = fuss.getBoundingClientRect().top - oberkante - 12
     if (tief > platz) flaeche.style.transform = `scale(${platz / tief})`
   }
-  const zeigeKnopf = (k?: { text: string; tun: () => void; tipp?: string }) => {
+  let danach: { text: string; tun: () => void } | undefined
+  /** Zeilen, in denen etwas auffiel. Liegen welche auf späteren Seiten, führt der Knopf erst dorthin. */
+  let markiert: number[] = []
+  const maleKnopf = () => {
+    const seite = Math.floor((stand[0] ?? 0) / 2)
+    const spaeter = markiert.map((z) => Math.floor(blockVon(z) / 2)).filter((s) => s > seite)
+    const k = danach && spaeter.length ? { text: 'Umblättern', tun: () => { zeigeSeite(Math.min(...spaeter)); maleKnopf() } } : danach
     fuss.hidden = !k
-    fuss.replaceChildren(...(k?.tipp ? [el('div', { className: 'tipp', textContent: k.tipp })] : []), ...(k ? [knopf(k.text, k.tun, 'haupt')] : []))
+    fuss.replaceChildren(...(k ? [knopf(k.text, k.tun, 'haupt')] : []))
     rueckeZusammen()
   }
+  const zeigeKnopf = (k?: typeof danach) => { danach = k; if (!k) markiert = []; maleKnopf() }
   const vonVorn = (schritt: number) => {
     clearTimeout(stille)
     start = schritt
@@ -99,7 +107,7 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
     folger = new Folger(plan, start)
     pedal = []
     loescheFehler(zeilen)
-    if (zeilen.some((z) => z.ohneLinie)) { loescheLautstaerke(zeilen); teileAuf() }
+    if (raeumeUnten(zeilen)) teileAuf()
     zeigeKnopf()
     const s = plan.schritte[start]
     zeigeSeite(s ? Math.floor(blockVon(zeileVon(s.takt)) / 2) : 0)
@@ -108,17 +116,20 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
     // Ein paar Töne zwischendurch sind kein Durchspielen
     if (folger.gespielt.length < Math.min(4, plan.schritte.length)) { folger = new Folger(plan, start); return }
     ergebnis = folger.werteAus()
-    const ausdruck = o.ausdruck && bewerteAusdruck({ ...o.ausdruck, plan, treffer: ergebnis.treffer, pedal })
+    const ausdruck = o.ausdruck && bewerteAusdruck({ ...o.ausdruck, plan, treffer: ergebnis.treffer, gespielt: folger.gespielt, pedal })
     const auffaellig = new Map([...ergebnis.fehler].map(([t, f]) => [t, f.noten] as const))
     for (const b of ausdruck?.befunde ?? []) for (let t = b.zeige[0]; t <= b.zeige[1]; t++) if (!auffaellig.has(t)) auffaellig.set(t, new Set())
     const k = o.nachher(ergebnis, folger, ausdruck)
     // Geht es gleich weiter, bleibt das Blatt, wie es ist
     if (!k) return
     zeigeFehler(zeilen, new Map([...auffaellig].map(([t, n]) => [taktIds[t]!, n])))
-    if (ausdruck) { zeigeLautstaerke(zeilen, lautstaerkelinie(plan, ergebnis.treffer)); teileAuf() }
+    if (ausdruck) zeigeLautstaerke(zeilen, lautstaerkelinie(plan, ergebnis.treffer))
+    beschrifte(zeilen, anmerkungen(ergebnis.fehler, ausdruck, taktIds))
+    teileAuf()
     // Aufschlagen, wo zuerst etwas auffiel. Sonst dort bleiben, wo ich gerade war.
     const erster = auffaellig.size ? Math.min(...auffaellig.keys()) : plan.schritte[folger.stelle]!.takt
     zeigeSeite(Math.floor(blockVon(zeileVon(erster)) / 2))
+    markiert = [...auffaellig.keys()].map(zeileVon)
     zeigeKnopf(k)
   }
   const warteAufStille = () => {
@@ -153,9 +164,9 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
   flaeche.onclick = (e) => {
     if (folger.gespielt.length && !ergebnis) return
     const ziel = Math.floor((stand[0] ?? 0) / 2) + (e.clientX < innerWidth / 4 ? -1 : 1)
-    if (ziel >= 0 && ziel * 2 < bloecke.length) { zeigeSeite(ziel); rueckeZusammen() }
+    if (ziel >= 0 && ziel * 2 < bloecke.length) { zeigeSeite(ziel); maleKnopf() }
   }
-  const neuVerteilen = () => { clearTimeout(warte); warte = window.setTimeout(() => { verteile(); rueckeZusammen() }, 200) }
+  const neuVerteilen = () => { clearTimeout(warte); warte = window.setTimeout(() => { verteile(); maleKnopf() }, 200) }
   addEventListener('resize', neuVerteilen)
   fuss.hidden = true
   verteile()

@@ -1,7 +1,7 @@
 /** Übersetzt, was beim Zuhören herauskam, in das, was die Methode wissen muss. */
 
 import type { Ausdruck } from './ausdruck'
-import type { Ergebnis } from './bewerten'
+import type { Ergebnis, TaktFehler } from './bewerten'
 import type { Auffaelligkeit, TaktUrteil, Uebungsergebnis } from './lernen'
 import type { Warten } from './warten'
 
@@ -32,3 +32,22 @@ export function ausErgebnis(e: Ergebnis, taktIds: string[], zieltempo?: number, 
 
 export const mitKennungen = (a: Ausdruck, taktIds: string[]): Auffaelligkeit[] =>
   a.befunde.map((b) => ({ ...b, zeige: [taktIds[b.zeige[0]]!, taktIds[b.zeige[1]]!], uebe: [taktIds[b.uebe[0]]!, taktIds[b.uebe[1]]!] }))
+
+function wasWar(f: TaktFehler): string[] {
+  const viele = f.noten.size > 1 || f.zusatz > 1
+  return [
+    ...(f.noten.size && f.zusatz ? [viele ? 'falsche Töne' : 'falscher Ton'] : f.noten.size ? [viele ? 'Töne fehlen' : 'Ton fehlt'] : f.zusatz ? [viele ? 'Töne zu viel' : 'Ton zu viel'] : []),
+    ...(f.gestockt ? ['gestockt'] : f.rhythmus ? ['Rhythmus ungenau'] : []),
+  ]
+}
+/** Zu jeder orangen Stelle, was dort auffiel. Steht in Nachbartakten dasselbe, steht es nur einmal da. */
+export function anmerkungen(fehler: Ergebnis['fehler'], ausdruck: Ausdruck | undefined, taktIds: string[]): { takte: string[]; text: string }[] {
+  const raus: { von: number; bis: number; text: string }[] = []
+  for (const [t, f] of [...fehler].sort(([a], [b]) => a - b)) for (const text of wasWar(f)) {
+    const da = raus.find((x) => x.text === text && x.bis === t - 1)
+    if (da) da.bis = t
+    else raus.push({ von: t, bis: t, text })
+  }
+  for (const b of ausdruck?.befunde ?? []) raus.push({ von: b.zeige[0], bis: b.zeige[1], text: b.tipp })
+  return raus.map((x) => ({ takte: taktIds.slice(x.von, x.bis + 1), text: x.text }))
+}

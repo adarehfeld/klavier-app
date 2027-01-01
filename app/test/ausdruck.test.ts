@@ -35,6 +35,35 @@ function lauf() {
   return setzeUebung([{ rechts, links }, { rechts, links }, { rechts, links }, { rechts, links }], 0)
 }
 
+/** Ein Takt mit Verzierung auf dem zweiten Ton, dazu Töne, die nicht im Plan stehen */
+function verziertSpielen(zeichen: string, extra: { hoehe: number; nach: number }[], vorschlag = false) {
+  const c = { step: 'C', alter: 0, oktave: 4 }
+  const xml = setzeUebung([{ rechts: [2, 4, 2, 0].map((n) => ({ toene: [stufeUeber(c, n, 0)], dauer: 48 })) }], 0)
+  const n = xml.getElementsByTagName('note')[1]!
+  const neu = (t: string) => new DOMParser().parseFromString(t, 'text/xml').documentElement
+  if (vorschlag) n.before(xml.importNode(neu('<note id="v1"><grace slash="yes"/><pitch><step>A</step><octave>4</octave></pitch><voice>1</voice><type>eighth</type><staff>1</staff></note>'), true))
+  else n.append(xml.importNode(neu(`<notations><ornaments><${zeichen}/></ornaments></notations>`), true))
+  const plan = baueSpielplan(xml)
+  const f = new Folger(plan)
+  const gespielt = spiele(plan, { wackeln: 0 })
+  const ab = gespielt[1]!.zeit
+  for (const g of [...gespielt, ...extra.map((e) => ({ hoehe: e.hoehe, zeit: ab + e.nach, staerke: 50, ende: ab + e.nach + 60 }))].sort((a, b) => a.zeit - b.zeit)) f.spiele(g)
+  const e = f.werteAus()
+  return { fehler: e.fehler.size, tipps: bewerteAusdruck({ xml, plan, treffer: e.treffer, gespielt: f.gespielt, melodie: 'rechts' }).befunde.filter((b) => b.merkmal === 'verzierung').map((b) => b.tipp) }
+}
+describe('Verzierungen', () => {
+  it('hört Mordent und Pralltriller', () => {
+    expect(verziertSpielen('mordent', [{ hoehe: 65, nach: 90 }, { hoehe: 67, nach: 180 }])).toEqual({ fehler: 0, tipps: [] })
+    expect(verziertSpielen('mordent', [])).toEqual({ fehler: 0, tipps: ['Mordent fehlt'] })
+    expect(verziertSpielen('mordent', [{ hoehe: 69, nach: 90 }, { hoehe: 67, nach: 180 }]).tipps).toEqual(['Mordent mit dem Ton darunter'])
+    expect(verziertSpielen('inverted-mordent', [{ hoehe: 69, nach: 90 }, { hoehe: 67, nach: 180 }])).toEqual({ fehler: 0, tipps: [] })
+  })
+  it('hört den Vorschlag, aber nicht nach dem Ton', () => {
+    expect(verziertSpielen('', [{ hoehe: 69, nach: -100 }], true)).toEqual({ fehler: 0, tipps: [] })
+    expect(verziertSpielen('', [], true).tipps).toEqual(['Vorschlag fehlt'])
+    expect(verziertSpielen('', [{ hoehe: 69, nach: 200 }], true).tipps).toEqual(['Vorschlag fehlt'])
+  })
+})
 describe('Ausdruck hören', () => {
   it('lässt gutes Spiel in Ruhe und erfindet keine Vorgaben', () => {
     const a = hoere(lade('abendgang'), { staerke: gut })
@@ -75,8 +104,8 @@ describe('Ausdruck hören', () => {
     const a = hoere(xml, { staerke: schoen, laenge: () => 1 })
     expect(a.befunde).toEqual([])
     expect([...a.geprueft].sort()).toEqual(['balance', 'legato', 'phrase'])
-    expect(hoere(xml, { staerke: schoen, laenge: () => 0.7 }).befunde).toMatchObject([{ merkmal: 'legato', zeige: [0, 1], tipp: 'rechte Hand gebunden' }])
-    expect(hoere(xml, { staerke: gut, laenge: () => 1 }).befunde).toMatchObject([{ merkmal: 'phrase', zeige: [1, 1], uebe: [0, 1], tipp: 'letzten Ton leiser' }])
+    expect(hoere(xml, { staerke: schoen, laenge: () => 0.7 }).befunde).toMatchObject([{ merkmal: 'legato', zeige: [0, 1], tipp: 'rechte Hand ohne Lücken binden' }])
+    expect(hoere(xml, { staerke: gut, laenge: () => 1 }).befunde).toMatchObject([{ merkmal: 'phrase', zeige: [1, 1], uebe: [0, 1], tipp: 'letzter Ton leiser' }])
   })
   it('prüft das Ende eines Abschnitts auch ohne Bogen', () => {
     const xml = lade('abendgang')

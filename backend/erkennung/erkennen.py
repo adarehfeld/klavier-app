@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from .ausdruck import finde_ausdruck, trage_ausdruck_ein
 from .fingersatz import berichtige_verzierungen, lade, trage_ein, trage_fermaten_ein
 from .kopf import entferne_tempo, finde_koepfe, trage_koepfe_ein
 from .notenorte import ordne_zu
@@ -43,6 +44,7 @@ def erkenne(grau: np.ndarray, leser: ZiffernLeser, ziffern_entfernen: bool = Tru
     if not systeme:
         raise ValueError("Keine Notenlinien gefunden")
     koepfe_zeilen = finde_koepfe(grau, systeme, kleine, leser)
+    ausdruck = finde_ausdruck(grau, tinte(grau), systeme, leser)
     verkleinern = min(1.0, HOMR_LINIENABSTAND / systeme[0].u)
     bild = entferne(grau, ziffern) if ziffern_entfernen else grau
     bild = entferne_tempo(bild, koepfe_zeilen)
@@ -76,6 +78,7 @@ def erkenne(grau: np.ndarray, leser: ZiffernLeser, ziffern_entfernen: bool = Tru
     offen = trage_ein(zuordnung.orte, systeme, ziffern)
     trage_fermaten_ein(baum, systeme, fermaten, zuordnung.orte)
     trage_koepfe_ein(baum, koepfe_zeilen)
+    trage_ausdruck_ein(baum, systeme, ausdruck, zuordnung.orte)
     takte = finde_takte(tinte(grau), systeme, zuordnung.orte)
     hinweise = pruefe(baum)
     for nr, zahl in zuordnung.ohne_kopf.items():

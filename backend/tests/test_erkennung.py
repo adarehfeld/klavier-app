@@ -10,6 +10,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from erkennung.ausdruck import Ausdruckszeichen, _gabeln, trage_ausdruck_ein
 from erkennung.fingersatz import berichtige_verzierungen, trage_ein, trage_fermaten_ein
 from erkennung.kopf import Kopf, Tempo, _gleichheitszeichen, _note_links, trage_koepfe_ein
 from erkennung.notenorte import NotenOrt, ordne_zu
@@ -38,6 +39,39 @@ def stueck(rechts: str, links: str, zurueck: int = 3) -> ET.ElementTree:
 
 # E4 liegt auf der untersten Linie (y=140), G4 auf der zweiten (130), H4 auf der mittleren (120)
 KOEPFE = [(200, 140), (300, 130), (400, 120), (200, 340)]
+
+
+class Ausdruck(unittest.TestCase):
+    def _bild(self, *linien: tuple) -> np.ndarray:
+        feld = np.zeros((60, 500), np.uint8)
+        for a, b in linien:
+            cv2.line(feld, a, b, 1, 2)
+        return feld
+
+    def test_gabel(self) -> None:
+        auf = self._bild(((50, 30), (300, 20)), ((50, 30), (300, 40)))
+        self.assertEqual([g[0] for g in _gabeln(auf, 20)], ["crescendo"])
+        self.assertEqual([g[0] for g in _gabeln(auf[:, ::-1].copy(), 20)], ["diminuendo"])
+        # Auch wenn ein Taktstrich hindurchgeht
+        auf[:, 180:183] = 1
+        self.assertEqual([g[0] for g in _gabeln(auf, 20)], ["crescendo"])
+
+    def test_bogen_und_linie_sind_keine_gabel(self) -> None:
+        self.assertEqual(_gabeln(self._bild(((50, 30), (300, 20))), 20), [])
+        bogen = np.zeros((60, 500), np.uint8)
+        cv2.ellipse(bogen, (200, 50), (150, 30), 0, 180, 360, 1, 3)
+        self.assertEqual(_gabeln(bogen, 20), [])
+
+    def test_eintragen(self) -> None:
+        baum = stueck(note("E4", 1) + note("G4", 1) + note("B4", 1), note("G2", 3, 2))
+        orte = ordne_zu(baum, SYSTEME, KOEPFE, 1).orte
+        z = [Ausdruckszeichen("crescendo", 195, 410, 0, 200), Ausdruckszeichen("pedal", 190, 220, 0, 380), Ausdruckszeichen("stern", 440, 460, 0, 380)]
+        trage_ausdruck_ein(baum, SYSTEME, z, orte)
+        folge = [e.find("direction-type")[0].get("type") if e.tag == "direction" else e.tag for e in baum.find(".//measure")]
+        self.assertEqual(folge, ["attributes", "crescendo", "note", "note", "note", "stop", "backup", "start", "note", "stop"])
+        # Ein „Ped.“ ohne Ende zählt nicht
+        baum = stueck(note("E4", 1) + note("G4", 1) + note("B4", 1), note("G2", 3, 2))
+        self.assertEqual(trage_ausdruck_ein(baum, SYSTEME, z[1:2], ordne_zu(baum, SYSTEME, KOEPFE, 1).orte), 0)
 
 
 class Zuordnen(unittest.TestCase):
