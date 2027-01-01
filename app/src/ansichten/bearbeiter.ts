@@ -10,7 +10,6 @@ import { markiereTakte, noteBei, setze, zeigeWahl, type Zeile } from '../satz'
 import { aendere, ausNoten, liesHinweise, liesNoten, liesZeilen, stueck } from '../stuecke'
 import { bibliothek } from './bibliothek'
 import { notenblatt } from './notenblatt'
-import { sichern } from './sichern'
 
 const LINIE_GROSS = 2.4
 const LINIE_VERGLEICH = 1.35
@@ -257,10 +256,10 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
     await kette.catch(() => {})
     const s = stueck(id)
     if (!s?.anlage) { void zeige(notenblatt(id, bibliothek)); return }
-    // Fertig angelegt: ab jetzt gehört das Stück zur Liste, und eine Sicherung wird angeboten
+    // Fertig angelegt: ab jetzt gehört das Stück zur Liste
     const { anlage: _, ...rest } = s
     await aendere(id, { ...rest, anlage: undefined })
-    void zeige(sichern(notenblatt(id, bibliothek), 'Stück gespeichert'))
+    void zeige(bibliothek)
   }
 
   try {

@@ -4,7 +4,7 @@ import { stuecke } from '../stuecke'
 import { wandleOffeneUm } from '../umwandlung'
 
 /** Sichern und Wiederherstellen. Danach geht es zurück zu der Ansicht, aus der ich kam. */
-export const sichern = (zurueck: (r: HTMLElement) => void | (() => void) | Promise<void | (() => void)>, titel = 'Sicherung') => (rahmen: HTMLElement): void => {
+export const sichern = (zurueck: (r: HTMLElement) => void | (() => void) | Promise<void | (() => void)>) => (rahmen: HTMLElement): void => {
   rahmen.classList.add('schmal')
   const meldung = el('p', { className: 'neben' })
   const wann = el('p', { className: 'neben', hidden: !stuecke().length })
@@ -44,7 +44,7 @@ export const sichern = (zurueck: (r: HTMLElement) => void | (() => void) | Promi
     } catch (f) { meldung.textContent = fehlertext(f) }
   }
   rahmen.append(
-    el('h1', { textContent: titel }),
+    el('h1', { textContent: 'Sicherung' }),
     el('p', { textContent: 'Wähle nach dem Tippen „In Dateien sichern“.', hidden: !stuecke().length }),
     el('div', { className: 'reihe' }, ...(stuecke().length ? [teilen] : []), dateiKnopf('Sicherung einspielen', holeZurueck, '', '.json,application/json')),
     wann,
