@@ -1,6 +1,7 @@
 /** Ein Stück aus der Bibliothek frei spielen. Das zählt nicht für die Übezeit. */
 
 import { ladeLern, verbucheFreiesSpiel, notenVon } from '../fortschritt'
+import { mitVorschlaegen } from '../kern/fingersatz'
 import { takteVon, teileVon } from '../kern/partitur'
 import { baueSpielplan } from '../kern/spielplan'
 import { ausErgebnis } from '../kern/urteil'
@@ -50,7 +51,7 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
   let b: Blatt | undefined
   try {
     b = await blatt({
-      flaeche, fuss, noten: xml, plan, taktIds, titel: s.titel, komponist: s.komponist, jeTeil: true,
+      flaeche, fuss, ...mitVorschlaegen(xml, undefined, abschnitte), plan, taktIds, titel: s.titel, komponist: s.komponist, jeTeil: true,
       ausdruck: { xml, melodie: s.melodie, bereiche, abschnitte },
       nachher: (e, folger) => {
         void verbucheFreiesSpiel(id, ausErgebnis(e, taktIds)).catch((f: unknown) => { links.textContent = fehlertext(f) })

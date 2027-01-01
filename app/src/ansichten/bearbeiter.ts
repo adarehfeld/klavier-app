@@ -2,6 +2,7 @@
 
 import { melodieJeTakt } from '../kern/ausdruck'
 import * as B from '../kern/bearbeiten'
+import { mitVorschlaegen } from '../kern/fingersatz'
 import { istPause, liesXml, nachKennung, schreibXml, takteVon, taktVon, teileVon } from '../kern/partitur'
 import { pruefe } from '../kern/pruefen'
 import { el, fehlertext, knopf, zeige } from '../oberflaeche'
@@ -40,11 +41,12 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
   const zurueckKnopf = knopf('Rückgängig', () => macheRueckgaengig(), 'text')
   const blatt = el('main')
   const meldung = el('div', { className: 'meldung' })
+  const hinweis = el('div', { className: 'neben', textContent: 'Graue Finger sind Vorschläge. Zum Ändern die Note antippen.', hidden: true })
   const reiterzeile = el('div', { className: 'reiter' })
   const werkzeuge = el('div', { className: 'werkzeuge' })
   const abschluss = el('div', { className: 'zwischen' })
   const titel = el('h1', { textContent: vergleich ? 'Vergleichen' : s.titel })
-  rahmen.append(el('header', {}, el('div', {}, titel, kopf), el('div', { className: 'reihe' }, zurueckKnopf, knopf(vergleich ? 'Später' : 'Fertig', () => (vergleich ? zeige(bibliothek) : schluss())))), blatt, el('footer', {}, meldung, reiterzeile, werkzeuge, ...(vergleich ? [abschluss] : [])))
+  rahmen.append(el('header', {}, el('div', {}, titel, kopf), el('div', { className: 'reihe' }, zurueckKnopf, knopf(vergleich ? 'Später' : 'Fertig', () => (vergleich ? zeige(bibliothek) : schluss())))), blatt, el('footer', {}, hinweis, meldung, reiterzeile, werkzeuge, ...(vergleich ? [abschluss] : [])))
 
   // Zeilen -------------------------------------------------------------------
   /** Jeder Takt gehört zur Henle-Zeile, die zuletzt begonnen hat. So passt es auch nach dem Einfügen oder Löschen. */
@@ -73,9 +75,11 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
 
   const male = async () => {
     const lage = document.scrollingElement!.scrollTop
-    zeilen = await setze(xml, vergleich
-      ? { breite: blatt.clientWidth, linie: LINIE_VERGLEICH, umbrueche: zeilenAnfaenge().filter((x) => x !== undefined) }
-      : { breite: blatt.clientWidth, linie: LINIE_GROSS })
+    const { noten, vorschlaege } = mitVorschlaegen(xml)
+    hinweis.hidden = !vorschlaege.size
+    zeilen = await setze(noten, vergleich
+      ? { vorschlaege, breite: blatt.clientWidth, linie: LINIE_VERGLEICH, umbrueche: zeilenAnfaenge().filter((x) => x !== undefined) }
+      : { vorschlaege, breite: blatt.clientWidth, linie: LINIE_GROSS })
     zeigeZeilen()
     document.scrollingElement!.scrollTop = lage
   }

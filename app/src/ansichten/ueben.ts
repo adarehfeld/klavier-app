@@ -6,6 +6,7 @@ import { alsMs } from '../kern/bewerten'
 import { lesevorrat, leseuebung, merkeLesen, type Lesevorrat } from '../kern/lesen'
 import { aktuellerAbschnitt, verbuche, genugGespielt, nachDurchgang, verbucheRepertoire, zielVon, type Lernstand, type StueckAufgabe, type Uebungsergebnis, type Ziel } from '../kern/lernen'
 import { anlass, thema } from '../kern/anlass'
+import { mitVorschlaegen } from '../kern/fingersatz'
 import { setzeFinger } from '../kern/bearbeiten'
 import { schreibXml, takteVon, teileVon, umstaende } from '../kern/partitur'
 import { tonartName, tonartVon } from '../kern/setzer'
@@ -172,7 +173,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     const e = await new Promise<Uebungsergebnis>((ja, nein) => {
       blatt({
         flaeche, fuss, plan, taktIds, titel: s.titel, komponist: s.komponist, jeTeil: false,
-        noten: von === 0 && bis === taktIds.length - 1 ? xml : ausschnitt(xml, von, bis, !ganzeTeile),
+        ...mitVorschlaegen(xml, von === 0 && bis === taktIds.length - 1 ? undefined : ausschnitt(xml, von, bis, !ganzeTeile), grenzen(lernVon(a.stueck), taktIds)),
         // Solange die Töne noch nicht sitzen, zählen nur sie
         ausdruck: a.zweck.was === 'ausdruck' || a.zweck.was === 'repertoire' ? { xml, melodie: s.melodie, bereiche, abschnitte: grenzen(lernVon(a.stueck), taktIds) } : undefined,
         nachher: (roh, _, ausdruck) => {

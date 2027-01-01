@@ -20,6 +20,8 @@ export interface BlattWunsch {
   fuss: HTMLElement
   /** Was zu sehen ist, die Kennungen gehören zum Plan */
   noten: Document
+  /** Noten, deren Finger die App nur vorschlägt */
+  vorschlaege?: Set<string>
   plan: Spielplan
   taktIds: string[]
   titel: string
@@ -39,7 +41,7 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
   const oben = el('div', { className: 'haelfte' })
   const unten = el('div', { className: 'haelfte' })
   flaeche.style.transform = ''
-  const zeilen: Zeile[] = await setze(o.noten, { breite: flaeche.clientWidth, linie: LINIE })
+  const zeilen: Zeile[] = await setze(o.noten, { breite: flaeche.clientWidth, linie: LINIE, vorschlaege: o.vorschlaege })
   flaeche.replaceChildren(oben, unten)
   let bloecke: number[][] = [[]]
   let stand: Haelften = [0, undefined]

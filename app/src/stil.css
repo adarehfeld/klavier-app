@@ -136,7 +136,7 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .zwischenseite { position: absolute; inset: 60px 0 0; background: var(--papier); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 64px 120px; text-align: center; z-index: 1; }
 .zwischenseite .warum { font-size: 32px; font-style: italic; margin: 22px 0 10px; }
 .zwischenseite .neben { font-size: 25px; }
-.zeile .vorschlag, .zeile .vorschlag * { fill: #6A655A; color: #6A655A; font-style: italic; }
+.zeile .vorschlag:not(.gewaehlt), .zeile .vorschlag:not(.gewaehlt) * { fill: #6A655A; color: #6A655A; font-style: italic; }
 
 /* Notenköpfe als Ziel: einer für jeden Durchgang, der noch gelingen muss */
 .ziel { display: none; }

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { anlass, thema } from '../src/kern/anlass'
 import { ausschnitt } from '../src/kern/ausschnitt'
 import { setzeFinger } from '../src/kern/bearbeiten'
-import { ergaenzeAnfang, fingersatz } from '../src/kern/fingersatz'
+import { ergaenzeAnfang, fingersatz, mitVorschlaegen } from '../src/kern/fingersatz'
 import { beginneStueck, fehlertaktAufgabe, naechsterSchritt, plusTage } from '../src/kern/lernen'
 import { takteVon } from '../src/kern/partitur'
 import { setzeUebung } from '../src/kern/setzer'
@@ -50,6 +50,13 @@ describe('Fingersatz', () => {
     expect(ergaenzeAnfang(spaeter, xml, 2, 3).size).toBe(2)
     expect([...spaeter.getElementsByTagName('fingering')].map((f) => f.textContent)).toEqual(['3', '3'])
     expect(ergaenzeAnfang(ausschnitt(xml, 0, 1), xml, 0, 1).size).toBe(0)
+    expect(xml.getElementsByTagName('fingering').length).toBe(vorher)
+  })
+  it('zeigt Vorschläge auch im ganzen Stück, an jedem Abschnittsanfang', () => {
+    const vorher = xml.getElementsByTagName('fingering').length
+    const { noten: kopie, vorschlaege } = mitVorschlaegen(xml, undefined, [[0, 1], [2, 3]])
+    expect([...vorschlaege].sort()).toEqual([noten('1', 2)[0]!, noten('2', 2)[0]!].map((n) => n.getAttribute('id')).sort())
+    expect(kopie.getElementsByTagName('fingering').length).toBe(vorher + 2)
     expect(xml.getElementsByTagName('fingering').length).toBe(vorher)
   })
 })

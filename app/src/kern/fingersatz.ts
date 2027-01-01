@@ -1,5 +1,6 @@
 /** Schlägt Finger für Noten vor, an denen im Druck keine Zahl steht. Gedruckte und selbst eingetragene Zahlen gelten immer. */
 
+import { teileEin } from './einteilen'
 import { kind, kinder, neu, notations, system, takteVon, teileVon } from './partitur'
 import { tonhoeheVon } from './setzer'
 import { baueSpielplan, type Hand } from './spielplan'
@@ -87,14 +88,16 @@ export function fingersatz(xml: Document, von: number, bis: number, hand: Hand):
 }
 
 /** Trägt in einer Übung am Anfang jeder Hand den Finger nach, wenn dort keiner steht. `teil` ist die Kopie mit nur diesen Takten. Zurück kommen die Kennungen der ergänzten Noten. */
-export function ergaenzeAnfang(teil: Document, xml: Document, von: number, bis: number): Set<string> {
+export function ergaenzeAnfang(teil: Document, xml: Document, von: number, bis: number, schon = new Map<string, Map<string, number>>()): Set<string> {
   const neue = new Set<string>()
   const stueck = teileVon(xml).find((t) => von >= t.von && von <= t.bis)!
   const noten = new Map(takteVon(teil).flatMap((t) => kinder(t, 'note')).map((n) => [n.getAttribute('id')!, n] as const))
   for (const hand of ['rechts', 'links'] as const) {
     const erste = baueSpielplan(xml, { von, bis, hand }).schritte[0]?.toene.flatMap((t) => noten.get(t.ids[0]!) ?? []) ?? []
     if (!erste.length || erste.some(fingerAn)) continue
-    const f = fingersatz(xml, stueck.von, stueck.bis, hand)
+    const k = `${stueck.von}:${hand}`
+    const f = schon.get(k) ?? fingersatz(xml, stueck.von, stueck.bis, hand)
+    schon.set(k, f)
     for (const n of erste) {
       const finger = f.get(n.getAttribute('id')!)
       if (!finger) continue
@@ -106,4 +109,12 @@ export function ergaenzeAnfang(teil: Document, xml: Document, von: number, bis: 
     }
   }
   return neue
+}
+
+/** Für ganze Seiten: Vorschläge an jedem Abschnittsanfang, denn dort fange ich beim Üben an. `xml` bleibt, wie es ist. */
+export function mitVorschlaegen(xml: Document, noten = xml.cloneNode(true) as Document, abschnitte?: [number, number][]): { noten: Document; vorschlaege: Set<string> } {
+  const ids = takteVon(xml).map((t) => t.getAttribute('id')!)
+  const schon = new Map<string, Map<string, number>>()
+  const grenzen = abschnitte ?? teileEin(xml).map((a): [number, number] => [ids.indexOf(a.takte[0]!), ids.indexOf(a.takte.at(-1)!)])
+  return { noten, vorschlaege: new Set(grenzen.flatMap(([von, bis]) => [...ergaenzeAnfang(noten, xml, von, bis, schon)])) }
 }
