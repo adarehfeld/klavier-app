@@ -75,6 +75,18 @@ def wandle_um(daten: bytes) -> dict:
     }
 
 
+def bereite_vor() -> None:
+    """Lädt alles beim Start. Die App weckt den Dienst, sobald ich ein Stück anlege, dann ist er bei der ersten Seite wach."""
+    import homr.main  # noqa: F401
+
+    import erkennung.erkennen  # noqa: F401
+    from erkennung.zeichen import ZiffernLeser
+
+    global _leser
+    with open(os.devnull, "w") as weg, contextlib.redirect_stdout(weg), contextlib.redirect_stderr(weg):
+        _leser = ZiffernLeser()
+
+
 class Anfrage(BaseHTTPRequestHandler):
     server_version = "Klavier"
     sys_version = ""
@@ -130,9 +142,13 @@ class Anfrage(BaseHTTPRequestHandler):
         return self.rfile.read(laenge)
 
     def _seite(self) -> dict:
+        import erkennung
+
         start = time.time()
+        erkennung.dauer.clear()
         ergebnis = wandle_um(self._rumpf(MAX_BYTES))
         print(f"Seite umgewandelt: {len(ergebnis['takte'])} Takte, {time.time() - start:.0f} s", flush=True)
+        print(f"Kerne {erkennung.KERNE}:", ", ".join(f"{n} {d:.1f} s" for n, d in erkennung.dauer.items()), flush=True)
         return ergebnis
 
     def _bericht(self) -> dict:
@@ -150,4 +166,5 @@ class Anfrage(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if len(SCHLUESSEL) < 32:
         sys.exit("SCHLUESSEL fehlt oder ist zu kurz")
+    bereite_vor()
     ThreadingHTTPServer(("", int(os.environ.get("PORT", "8080"))), Anfrage).serve_forever()

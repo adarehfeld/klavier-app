@@ -37,12 +37,18 @@ class Kopf:
     kaesten: list[tuple[int, int, int, int]] = field(default_factory=list)
 
 
-def _lies(leser: ZiffernLeser, feld: np.ndarray, u: float, hoehe: int) -> list[tuple[str, float]]:
+KLEINSTE_SEITE = 736  # so groß braucht die Texterkennung ein Feld, in dem nur eine einzelne Nummer steht
+
+
+def _lies(leser: ZiffernLeser, feld: np.ndarray, u: float, hoehe: int, gross: bool = False) -> list[tuple[str, float]]:
     if min(feld.shape) < 0.5 * u:
         return []
     f = hoehe / (2.2 * u)
     feld = cv2.resize(feld, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
     feld = cv2.copyMakeBorder(feld, 30, 30, 30, 30, cv2.BORDER_CONSTANT, value=255)
+    if gross and min(feld.shape) < KLEINSTE_SEITE:
+        f = KLEINSTE_SEITE / min(feld.shape)
+        feld = cv2.resize(feld, None, fx=f, fy=f)
     # Immer alles angeben: RapidOCR behält sonst die Einstellungen des letzten Aufrufs
     erg = leser.ocr(cv2.cvtColor(feld, cv2.COLOR_GRAY2BGR), use_det=True, use_cls=False, use_rec=True)
     return [(t.strip(), float(p)) for t, p in zip(erg.txts or [], erg.scores or []) if p > 0.6]
@@ -84,8 +90,10 @@ def finde_koepfe(grau: np.ndarray, systeme: list[Notensystem], kleine: list[Note
                 k.wort = wort
                 break
         if s.links > 3 * u:
-            feld = grau[int(max(0, s.oben - 3 * u)) : int(unten.unten + 2 * u), : int(s.links - 1.2 * u)]
-            gelesen = [t for h in HOEHEN for t, _ in _lies(leser, feld, u, h)]
+            hoch, breit = slice(int(max(0, s.oben - 3 * u)), int(unten.unten + 2 * u)), slice(0, int(s.links - 1.2 * u))
+            # Nur lesen, wo etwas von der Größe einer Ziffer steht
+            etwas = any(0.7 * u < t[3] < 4 * u and t[2] < 4 * u for t in _teile(schwarz[hoch, breit]))
+            gelesen = [t for h in HOEHEN for t, _ in _lies(leser, grau[hoch, breit], u, h, gross=True)] if etwas else []
             nummern = [m[1] for t in gelesen if (m := re.fullmatch(r"(\d{1,3}[a-z]?)[.<]?", t))]
             k.nummer = max(set(nummern), key=nummern.count) if nummern else ""
         koepfe.append(k)

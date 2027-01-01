@@ -137,7 +137,8 @@ class ZiffernLeser:
     def __init__(self) -> None:
         from rapidocr import RapidOCR
 
-        self.ocr = RapidOCR(params={"Global.log_level": "critical"})
+        # Ohne diese Grenze vergrößert RapidOCR jeden schmalen Streifen auf 736 Punkte Höhe, das dauert zwanzigmal so lange
+        self.ocr = RapidOCR(params={"Global.log_level": "critical", "Det.limit_type": "max", "Det.limit_side_len": 2000})
 
     def lies(self, grau: np.ndarray, kasten: tuple[int, int, int, int]) -> tuple[str, float]:
         x, y, w, h = kasten

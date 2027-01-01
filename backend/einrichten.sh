@@ -55,9 +55,9 @@ BILD="$REGION-docker.pkg.dev/$PROJEKT/klavier/$DIENST"
 g builds submit --tag "$BILD" --timeout=30m .
 # Von außen erreichbar, weil die App nur den Schlüssel kennt. Ohne Schlüssel antwortet der Dienst nicht.
 g run deploy $DIENST --image="$BILD" --region=$REGION --service-account="$KENNUNG" \
-  --allow-unauthenticated --cpu=2 --memory=4Gi --concurrency=4 --min-instances=0 --max-instances=1 \
-  --timeout=300 --cpu-boost --set-secrets=SCHLUESSEL=schluessel:latest \
-  --set-env-vars="^;^HERKUNFT=$HERKUNFT"
+  --allow-unauthenticated --cpu=6 --memory=8Gi --concurrency=4 --min-instances=0 --max-instances=1 \
+  --timeout=300 --cpu-boost --execution-environment=gen2 --set-secrets=SCHLUESSEL=schluessel:latest \
+  --set-env-vars="^;^HERKUNFT=$HERKUNFT;KERNE=6;OMP_NUM_THREADS=6"
 
 echo "6/6 Prüfen"
 g run services describe $DIENST --region=$REGION --format='value(status.url)' > $PRIVAT/adresse.txt
