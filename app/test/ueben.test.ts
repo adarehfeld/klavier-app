@@ -4,7 +4,6 @@ import { alsMs, bewerteTempo } from '../src/kern/bewerten'
 import { spielstellen, teileEin } from '../src/kern/einteilen'
 import { Folger } from '../src/kern/folgen'
 import { lesevorrat, leseuebung, merkeLesen } from '../src/kern/lesen'
-import { baende } from '../src/kern/heft'
 import { fehlertaktAufgabe, nachDurchgang, zielVon, aktuellerAbschnitt, amStueck, beginneStueck, gelernt, naechsterSchritt, neuerTag, passeAn, plusTage, verbuche, verbucheDurchspielen, verbucheRepertoire, type Lernstand, type StueckAufgabe, type Uebungsergebnis } from '../src/kern/lernen'
 import { begleitung } from '../src/kern/mitspielen'
 import { takteVon, umstaende } from '../src/kern/partitur'
@@ -440,7 +439,7 @@ function tonartAusTest(q: number, moll: boolean) {
   return { grundton: reihe[((i % 7) + 7) % 7]!, alter: Math.floor(i / 7) }
 }
 
-describe('Ziel und Heft', () => {
+describe('Ziel', () => {
   it('zählt die Notenköpfe genauso wie die Methode', () => {
     let l = beginneStueck(einteilung(2))
     let fertig = 0
@@ -476,11 +475,5 @@ describe('Ziel und Heft', () => {
     expect(bild(l)).toEqual(['noten 1/1', 'stelle0.6 0/2', 'tempo0.6 0/2', 'tempo0.8 0/1', 'tempo1 0/1'])
     l = weiter(l, mal(4))
     expect(bild(l)).toEqual(['noten 1/1', 'tempo0.6 2/2', 'tempo0.8 0/1', 'tempo1 0/1'])
-  })
-  it('ordnet fertige Stücke in Bände', () => {
-    const b = baende(Array.from({ length: 12 }, (_, i) => ({ n: i, fertigAm: plusTage(H, 20 - i) })))
-    expect(b.length).toBe(5)
-    expect([b[0]![0]!.n, b[1]![1]!.n, b[1]![2]]).toEqual([11, 0, undefined])
-    expect(baende(Array.from({ length: 51 }, () => ({}))).length).toBe(6)
   })
 })

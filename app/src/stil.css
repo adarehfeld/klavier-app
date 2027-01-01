@@ -47,7 +47,7 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .start .inhalt li { display: flex; align-items: baseline; gap: 12px; }
 .start .inhalt .punkte { flex: 1; min-width: 30px; border-bottom: 2px dotted #A9A497; }
 .start .unten { width: 100%; }
-.start button.stand { font-size: 34px; font-weight: 400; padding: 0; }
+.start .stand { font-size: 34px; }
 .fortschritt { height: 3px; background: #DAD5C9; margin-top: 12px; }
 .fortschritt div { height: 3px; background: var(--tinte); }
 
@@ -143,17 +143,6 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .uebung > .ziel { display: block; position: absolute; left: 0; right: 0; bottom: 14px; height: 54px; text-align: center; font-size: 17px; pointer-events: none; }
 .ansicht.uebung, .ansicht.notenblatt { position: relative; }
 
-/* Die fertigen Stücke */
-.heft { padding: 56px 64px 52px; }
-.heft footer { margin-top: auto; padding-top: 30px; display: flex; justify-content: space-between; gap: 24px; }
-.heft h1 { text-align: center; }
-.heft > .komponist { text-align: right; font-size: 26px; margin: 6px 0 30px; }
-.heft ol { font-size: 26px; }
-.heft li { display: flex; align-items: baseline; gap: 12px; min-height: 62px; }
-.heft li .nr { width: 40px; flex: none; line-height: 48px; }
-.heft li .punkte { flex: 1; min-width: 30px; border-bottom: 2px dotted #A9A497; }
-.heft li button { font: inherit; border: 0; padding: 0; min-height: 48px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; max-width: 420px; }
-.heft li.leer { color: #A9A497; }
 
 /* Kalibrieren */
 .kalibrieren .auftrag { margin: auto 0; text-align: center; }

@@ -1,3 +1,6 @@
+/** So viele Stücke möchte ich lernen */
+export const ZIEL = 50
+
 /** Alle Startwerte und Grenzen fürs Zuhören an einer Stelle. Zeiten in Millisekunden. */
 export const WERTE_HOEREN = {
   /** So eng müssen die Töne eines Akkords beieinander liegen */
