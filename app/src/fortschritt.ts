@@ -60,7 +60,7 @@ export async function ladeLage(tag = heute()): Promise<Lage> {
     const lern = await lernstand(s, tag)
     if (lern.phase !== 'fertig') { aktuell = { id: s.id, lern, stellen: [] }; break }
     // Die letzten Übetage sind vorbei, das nächste Stück rückt nach
-    await aendere(s.id, { stand: 'fertig' }, { [`lern:${s.id}`]: lern })
+    await aendere(s.id, { stand: 'fertig', fertigAm: tag }, { [`lern:${s.id}`]: lern })
   }
   const fertig: StueckLage[] = []
   for (const s of stuecke()) if (s.stand === 'fertig') { const f = await fertigesStueck(s, tag); if (f) fertig.push(f) }

@@ -308,6 +308,15 @@ export function raeumeUnten(zeilen: Zeile[]): boolean {
   return war
 }
 
+/** Was noch nicht sitzt, ist blass gedruckt: 0 ganz blass, 1 grau, 2 schwarz */
+export function zeigeTinte(zeilen: Zeile[], stufen: Map<string, 0 | 1 | 2>): void {
+  for (const z of zeilen) for (const m of z.bild.querySelectorAll('g.measure')) {
+    const s = stufen.get(m.id) ?? 2
+    m.classList.toggle('blass', s === 0)
+    m.classList.toggle('halb', s === 1)
+  }
+}
+
 /** Hellgrauer Streifen hinter der Stelle, die jetzt dran ist. Ohne Noten verschwindet er. */
 export function zeigeStelle(zeilen: Zeile[], ids: string[]): void {
   let fertig = false

@@ -403,3 +403,29 @@ export function verbucheRepertoire(r: Repertoire, quote: number, heute: string, 
   const abstand = quote < WERTE_TAG.repertoireQuote ? Math.max(WERTE_TAG.abstaende[0]!, Math.floor(r.abstand / 2)) : faellig ? naechster : r.abstand
   return { abstand, faellig: plusTage(heute, abstand), zuletzt: heute, stelle }
 }
+
+/** Wie viele richtige Durchgänge diese Aufgabe noch braucht. `bleibt`: Ein Fehler nimmt nichts weg. Ohne Ziel nichts, auch wenn nur einer fehlt. */
+export interface Ziel { voll: number; von: number; bleibt?: boolean }
+export function zielVon(l: Lernstand, a: StueckAufgabe): Ziel | undefined {
+  const z = a.zweck
+  if (a.art === 'anhoeren' || a.art === 'durchspielen') return undefined
+  if (z.was === 'stelle' || z.was === 'fehlertakt' || z.was === 'uebergang') return { voll: l.serien[`${z.was}:${z.takt}`] ?? 0, von: W.serie.stelle }
+  if (z.was === 'ausdrucksstelle') return { voll: l.ausdruck?.stelle?.serie ?? 0, von: A.serie }
+  if (z.was !== 'schritt' && z.was !== 'verbinden') return undefined
+  const x = l.abschnitte.find((y) => y.takte[0] === z.abschnitt)
+  if (!x) return undefined
+  if (x.schritt === 'E') return { voll: x.stufe, von: 4, bleibt: true }
+  const von = (W.serie as Partial<Record<Lernschritt, number>>)[x.schritt]
+  return von ? { voll: Math.min(x.serie, von), von } : undefined
+}
+export const nachDurchgang = (z: Ziel, richtig: boolean): Ziel => ({ ...z, voll: richtig ? Math.min(z.von, z.voll + 1) : z.bleibt ? z.voll : 0 })
+
+/** Wie gut jeder Takt schon sitzt: 0 noch nicht, 1 die Töne stimmen, das Tempo fehlt noch, 2 gelernt */
+export function tinte(l: Lernstand): Map<string, 0 | 1 | 2> {
+  const stufe = (a: Abschnitt): 0 | 1 | 2 => {
+    if (l.phase !== 'toene' || gelernt(l, a)) return 2
+    const vorbild = a.gleichWie ? l.abschnitte.filter((x) => !x.gleichWie && x.takte.some((t) => a.gleichWie!.includes(t))) : [a]
+    return vorbild.length && vorbild.every((x) => hatGelernt(x) || x.schritt === 'F' || x.schritt === 'G' || x.schritt === 'H') ? 1 : 0
+  }
+  return new Map(l.abschnitte.flatMap((a) => { const s = stufe(a); return a.takte.map((t) => [t, s] as const) }))
+}

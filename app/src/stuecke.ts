@@ -17,6 +17,8 @@ export interface Stueck {
   melodie: Melodie
   stand: 'offen' | 'arbeit' | 'fertig'
   angelegt: string
+  /** Der Tag, an dem es fertig wurde. Steht in „Mein Heft“. */
+  fertigAm?: string
   /** Nur solange das Stück noch angelegt wird */
   anlage?: { schritt: 'umwandeln' | 'vergleichen'; seiten: SeitenStand[]; geprueft: number[] }
 }

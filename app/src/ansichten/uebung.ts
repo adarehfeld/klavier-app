@@ -38,6 +38,8 @@ export interface KurzeUebung {
   abschnitte?: [number, number][]
   /** Ein Satz, der beim Üben stehen bleibt, zum Beispiel „Takte 9–10: linke Hand leiser“ */
   tipp?: string
+  /** Sobald feststeht, ob der Durchgang gelungen ist, noch bevor die Fehler wieder verschwinden */
+  sobald?: (richtig: boolean) => void
 }
 export interface KurzesErgebnis extends Uebungsergebnis { gespielt: number[]; falsch: Set<number> }
 
@@ -106,6 +108,7 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
   const schluss = (e: Uebungsergebnis, nach = 0) => {
     halte()
     vorbei = true
+    u.sobald?.(e.richtig)
     zeigeStelle(zeilen, [])
     const ergebnis = { ...e, gespielt: plan.schritte.flatMap((s) => s.toene.map((t) => t.hoehe)), falsch }
     if (nach) { fehlerZeit = () => fertig(ergebnis); spaeter(performance.now() + nach, fehlerZeit) } else fertig(ergebnis)

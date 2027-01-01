@@ -4,7 +4,7 @@ import { ladeAllgemein, ladeLage, ladeTag, notenVon, sichere } from '../fortschr
 import { ausschnitt } from '../kern/ausschnitt'
 import { alsMs } from '../kern/bewerten'
 import { lesevorrat, leseuebung, merkeLesen, type Lesevorrat } from '../kern/lesen'
-import { aktuellerAbschnitt, verbuche, verbucheRepertoire, type Lernstand, type StueckAufgabe, type Uebungsergebnis } from '../kern/lernen'
+import { aktuellerAbschnitt, verbuche, nachDurchgang, verbucheRepertoire, zielVon, type Lernstand, type StueckAufgabe, type Uebungsergebnis, type Ziel } from '../kern/lernen'
 import { takteVon, teileVon } from '../kern/partitur'
 import { tonartName, tonartVon } from '../kern/setzer'
 import { baueSpielplan, schlag } from '../kern/spielplan'
@@ -21,6 +21,7 @@ import { blatt } from './blatt'
 import { ladeBereiche } from './kalibrieren'
 import { start } from './start'
 import { kurzeUebung, type KurzeUebung, type KurzesErgebnis, type Lauf } from './uebung'
+import { tintenblatt } from './tinte'
 import { tipp, wo } from './worte'
 
 /** Das Stück, zu dem Aufwärmen und Notenlesen passen */
@@ -38,8 +39,9 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
   const zeit = el('div', { className: 'zeit' })
   const flaeche = el('main')
   const hilfe = el('div', { className: 'hilfe' })
+  const ziel = el('div', { className: 'ziel' })
   const fuss = el('footer', { hidden: true })
-  rahmen.append(el('header', {}, links, el('div', { className: 'rechts' }, ort, zeit, pausezeichen(() => pause(false)))), flaeche, hilfe, fuss)
+  rahmen.append(el('header', {}, links, el('div', { className: 'rechts' }, ort, zeit, pausezeichen(() => pause(false)))), flaeche, hilfe, ziel, fuss)
 
   let lage = await ladeLage()
   let tag = await ladeTag(lage)
@@ -52,6 +54,8 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
   let dialog: { d: HTMLDialogElement; vonSelbst: boolean } | undefined
   let wach = bleibWach()
   let gesichert = 0
+  /** Das neue Stück, an dem ich gerade gearbeitet habe. Am Ende zeigt die App, wie viel davon schon sitzt. */
+  let gearbeitet: string | undefined
 
   const maleKopf = () => {
     links.textContent = pianoHinweis() || name
@@ -66,6 +70,10 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     if (uhr.geuebt - gesichert > 10) void merkeZeit().catch(() => {})
   }
 
+  const maleZiel = (z?: Ziel) => {
+    ziel.innerHTML = z ? `<svg width="${z.von * 34}" height="26" viewBox="0 0 ${z.von * 34} 26" role="img" aria-label="${z.voll} von ${z.von}">${Array.from({ length: z.von }, (_, i) => `<ellipse cx="${i * 34 + 17}" cy="13" rx="9.5" ry="6.8" transform="rotate(-20 ${i * 34 + 17} 13)" fill="${i < z.voll ? '#1C1B19' : 'none'}" stroke="#1C1B19" stroke-width="1.6"/>`).join('')}</svg>` : ''
+  }
+
   // Pause ------------------------------------------------------------------------
   function pause(vonSelbst: boolean) {
     if (dialog || ende) return
@@ -75,7 +83,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     void merkeZeit().catch(() => {})
     wach()
     const d = el('dialog', { className: 'menue' })
-    d.append(knopf('Weiter', () => { weckeKlang(); weiter() }, 'text'), knopf('Beenden', () => { weiter(true); return zeige(start) }, 'text'))
+    d.append(knopf('Weiter', () => { weckeKlang(); weiter() }, 'text'), knopf('Beenden', () => { weiter(true); return zeige(gearbeitet && stueck(gearbeitet) ? tintenblatt(gearbeitet, start) : start) }, 'text'))
     d.oncancel = (e) => { e.preventDefault(); weiter() }
     dialog = { d, vonSelbst }
     document.body.append(d)
@@ -167,6 +175,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
   let warm: { nr: number; u: Aufwaermuebung; nochmal: boolean } | undefined
   let balanceVorgespielt = false
   const uebe = async (a: Aufgabe): Promise<KurzesErgebnis | Uebungsergebnis> => {
+    maleZiel()
     if (a.art === 'lesen' || a.art === 'aufwaermen') {
       const s = leitstueck(lage)!
       const xml = await notenVon(s.id)
@@ -215,8 +224,11 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     ort.textContent = lang && von === 0 && bis === ids.length - 1 ? '' : wo(xml, von, bis, a.hand) + zusatz
     maleKopf()
     if (lang) return amBlatt(a, xml, von, bis)
+    const z = zielVon(lernVon(a.stueck), a)
+    maleZiel(z)
     const stelle = a.zweck.was === 'ausdrucksstelle' ? lernVon(a.stueck).ausdruck?.stelle : undefined
     return kurz({
+      sobald: (richtig) => maleZiel(z && nachDurchgang(z, richtig)),
       xml, von, bis, art: a.art as KurzeUebung['art'], hand: a.hand, melodie: s.melodie, bereiche, merkmal: stelle?.merkmal,
       tipp: stelle && tipp(xml, stelle), abschnitte: grenzen(lernVon(a.stueck), ids),
       imTempo: a.imTempo, tempo: tempoVon(s, teil) * (a.anteil ?? WERTE_UEBEN.tempo.mitspielen),
@@ -241,6 +253,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     tag = verbucheTag(tag, a, e, lern)
     await sichere({ tag, allgemein, stueck: a.stueck, lern })
     s.lern = lern
+    if (a.zweck.was !== 'repertoire' && s === lage.aktuell) gearbeitet = a.stueck
     // Ist das Stück jetzt fertig, rückt das nächste nach
     if (lage.aktuell === s && lern.phase === 'fertig') lage = await ladeLage(lage.heute)
   }

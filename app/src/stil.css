@@ -47,7 +47,7 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .start .inhalt li { display: flex; align-items: baseline; gap: 12px; }
 .start .inhalt .punkte { flex: 1; min-width: 30px; border-bottom: 2px dotted #A9A497; }
 .start .unten { width: 100%; }
-.start .stand { font-size: 34px; }
+.start button.stand { font-size: 34px; font-weight: 400; padding: 0; }
 .fortschritt { height: 3px; background: #DAD5C9; margin-top: 12px; }
 .fortschritt div { height: 3px; background: var(--tinte); }
 
@@ -80,6 +80,7 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .stueck { flex: 1; min-width: 0; min-height: 72px; padding: 0 6px; border: 0; justify-content: flex-start; gap: 20px; font: 400 26px 'EB Garamond', serif; }
 .stueck svg { flex: none; }
 .stueck .name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bibliothek li .takte { border: 0; padding: 0 12px; min-height: 72px; font-size: 20px; font-style: italic; font-weight: 400; color: var(--neben); flex: none; text-decoration: underline; text-underline-offset: 4px; }
 .stueck .status { font-size: 20px; font-style: italic; color: var(--neben); flex: none; }
 .griff { width: 56px; display: flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
 .bibliothek footer { display: flex; justify-content: space-between; padding: 34px 64px 52px; }
@@ -100,7 +101,11 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .zeile .anmerkung { fill: var(--fehler); stroke: none; }
 .zeile .stelle { fill: #ECE9E1; stroke: none; }
 .zeile .fehler, .zeile .fehler * { fill: var(--fehler); stroke: var(--fehler); }
+.zeile .blass, .zeile .blass * { color: #CFCABD; fill: #CFCABD; }
+.zeile .halb, .zeile .halb * { color: #8D887C; fill: #8D887C; }
+.zeile :is(.blass, .halb) :is(g.clef, g.keySig, g.meterSig, g.barLine, g.tempo, .stueckname), .zeile :is(.blass, .halb) :is(g.clef, g.keySig, g.meterSig, g.barLine, g.tempo, .stueckname) *, .zeile :is(.blass, .halb) g.staff > path { color: var(--tinte); fill: var(--tinte); }
 .zeile .andere, .zeile .andere * { color: #A9A497; fill: #A9A497; }
+.zeile g.measure g.hairpin * { fill: none; }
 
 .notenblatt { height: 100dvh; overflow: hidden; }
 .notenblatt header { display: flex; justify-content: space-between; align-items: center; padding: 6px 32px 0 48px; }
@@ -128,6 +133,28 @@ dialog.menue button { display: flex; width: 100%; min-height: 60px; justify-cont
 .uebung > .hilfe { display: block; flex: none; height: 110px; padding: 0 48px; font-size: 44px; line-height: 54px; color: var(--fehler); }
 
 .uebung > .hilfe.tipp { font-size: 25px; line-height: 34px; color: var(--tinte); }
+
+/* Notenköpfe als Ziel: einer für jeden Durchgang, der noch gelingen muss */
+.ziel { display: none; }
+.uebung > .ziel { display: block; position: absolute; left: 0; right: 0; bottom: 24px; height: 26px; text-align: center; pointer-events: none; }
+.ansicht.uebung { position: relative; }
+
+/* Wie viel vom Stück schon schwarz ist, und die fertigen Stücke */
+.tinte, .heft { padding: 56px 64px 52px; }
+.tinte .heftkopf h1 { font-size: 50px; }
+.tinte .heftkopf .komponist { font-size: 23px; }
+.tinte .zeile { margin-bottom: 12px; }
+.tinte .stand { text-align: center; color: var(--neben); margin-top: 20px; }
+.tinte footer, .heft footer { margin-top: auto; padding-top: 30px; display: flex; justify-content: space-between; gap: 24px; }
+.tinte footer .haupt { margin-left: auto; }
+.heft h1 { text-align: center; }
+.heft > .komponist { text-align: right; font-size: 26px; margin: 6px 0 30px; }
+.heft ol { font-size: 26px; }
+.heft li { display: flex; align-items: baseline; gap: 12px; min-height: 62px; }
+.heft li .nr { width: 40px; flex: none; line-height: 48px; }
+.heft li .punkte { flex: 1; min-width: 30px; border-bottom: 2px dotted #A9A497; }
+.heft li button { font: inherit; border: 0; padding: 0; min-height: 48px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; max-width: 420px; }
+.heft li.leer { color: #A9A497; }
 
 /* Kalibrieren */
 .kalibrieren .auftrag { margin: auto 0; text-align: center; }

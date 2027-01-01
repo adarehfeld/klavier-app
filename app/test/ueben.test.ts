@@ -4,7 +4,8 @@ import { alsMs, bewerteTempo } from '../src/kern/bewerten'
 import { spielstellen, teileEin } from '../src/kern/einteilen'
 import { Folger } from '../src/kern/folgen'
 import { lesevorrat, leseuebung, merkeLesen } from '../src/kern/lesen'
-import { aktuellerAbschnitt, amStueck, beginneStueck, gelernt, naechsterSchritt, neuerTag, passeAn, plusTage, verbuche, verbucheDurchspielen, verbucheRepertoire, type Lernstand, type StueckAufgabe, type Uebungsergebnis } from '../src/kern/lernen'
+import { baende } from '../src/kern/heft'
+import { nachDurchgang, tinte, zielVon, aktuellerAbschnitt, amStueck, beginneStueck, gelernt, naechsterSchritt, neuerTag, passeAn, plusTage, verbuche, verbucheDurchspielen, verbucheRepertoire, type Lernstand, type StueckAufgabe, type Uebungsergebnis } from '../src/kern/lernen'
 import { begleitung } from '../src/kern/mitspielen'
 import { takteVon, umstaende } from '../src/kern/partitur'
 import { midi, setzeUebung, tonartName, tonartVon } from '../src/kern/setzer'
@@ -407,3 +408,43 @@ function tonartAusTest(q: number, moll: boolean) {
   const i = q + 1 + (moll ? 3 : 0)
   return { grundton: reihe[((i % 7) + 7) % 7]!, alter: Math.floor(i / 7) }
 }
+
+describe('Ziel, Tinte und Heft', () => {
+  it('zählt die Notenköpfe genauso wie die Methode', () => {
+    let l = beginneStueck(einteilung(2))
+    let fertig = 0
+    for (let i = 0; i < 400 && l.phase === 'toene'; i++) {
+      const a = naechsterSchritt(l, 's', plusTage(H, i))
+      if (!a || a.art === 'durchspielen') break
+      const z = zielVon(l, a)
+      const richtig = i % 5 !== 3
+      const neu = verbuche(l, a, richtig ? gut : schlecht(a.takte[0], 1), plusTage(H, i))
+      if (z) {
+        expect(z.voll).toBeLessThan(z.von)
+        const danach = nachDurchgang(z, richtig)
+        const b = naechsterSchritt(neu, 's', plusTage(H, i))
+        const gleich = b && b.art === a.art && b.hand === a.hand && b.anteil === a.anteil && b.takte.join() === a.takte.join() && JSON.stringify(b.zweck) === JSON.stringify(a.zweck)
+        // Sind alle voll, geht es wirklich weiter
+        if (danach.voll === danach.von) { fertig++; expect(gleich && !z.bleibt && zielVon(neu, b)?.voll).toBeFalsy() }
+        else if (gleich && a.zweck.was === 'schritt') expect(zielVon(neu, b)).toEqual(danach)
+      }
+      l = neu
+    }
+    expect(fertig).toBeGreaterThan(8)
+  })
+  it('färbt, was sitzt', () => {
+    const l = beginneStueck([...einteilung(2), { teil: '', takte: ['x1', 'x2'], gleichWie: ['t1', 't2'] }])
+    expect([...new Set(tinte(l).values())]).toEqual([0])
+    l.abschnitte[0]!.schritt = 'G'
+    expect([tinte(l).get('t1'), tinte(l).get('t5'), tinte(l).get('x1')]).toEqual([1, 0, 1])
+    l.abschnitte[0]!.schritt = 'I'
+    expect([tinte(l).get('t4'), tinte(l).get('t5'), tinte(l).get('x2')]).toEqual([2, 0, 2])
+    expect([...new Set(tinte({ ...l, phase: 'ausdruck' }).values())]).toEqual([2])
+  })
+  it('ordnet fertige Stücke in Bände', () => {
+    const b = baende(Array.from({ length: 12 }, (_, i) => ({ n: i, fertigAm: plusTage(H, 20 - i) })))
+    expect(b.length).toBe(5)
+    expect([b[0]![0]!.n, b[1]![1]!.n, b[1]![2]]).toEqual([11, 0, undefined])
+    expect(baende(Array.from({ length: 51 }, () => ({}))).length).toBe(6)
+  })
+})

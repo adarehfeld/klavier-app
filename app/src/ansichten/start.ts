@@ -1,5 +1,6 @@
 import { heute, ladeLage, ladeTag, notenVon } from '../fortschritt'
 import { aktuellerAbschnitt, istLetzterAbschnitt, naechsterSchritt } from '../kern/lernen'
+import { ZIEL } from '../kern/heft'
 import { takteVon } from '../kern/partitur'
 import { zeitText, type Lage, type Planteil, type Tag } from '../kern/tagesplan'
 import { WERTE_TAG } from '../kern/werte'
@@ -10,12 +11,11 @@ import { sicherungFaellig } from '../sicherung'
 import { aktuelles, stueck, stuecke } from '../stuecke'
 import { neuesStueck } from './anlegen'
 import { bibliothek } from './bibliothek'
+import { heft } from './heft'
 import { kalibrieren, ladeBereiche } from './kalibrieren'
 import { sichern } from './sichern'
 import { leitstueck, ueben } from './ueben'
 import { wo } from './worte'
-
-const ZIEL = 50
 
 async function beschrifte(l: Lage, tag: Tag, p: Planteil): Promise<string> {
   switch (p.teil) {
@@ -91,7 +91,7 @@ export async function start(rahmen: HTMLElement): Promise<void | (() => void)> {
   // Ist der Speicher leer, ist der Weg zur Sicherung der wichtigste
   if (!stuecke().length) unten.append(knopf('Sicherung einspielen', () => zeige(sichern(start)), 'text'))
   unten.append(
-    el('div', { className: 'zwischen' }, el('div', { className: 'stand', textContent: `${fertig} von ${ZIEL}` }), knopf('Stücke', () => zeige(bibliothek), 'text')),
+    el('div', { className: 'zwischen' }, knopf(`${fertig} von ${ZIEL}`, () => zeige(heft(start)), 'text stand'), knopf('Stücke', () => zeige(bibliothek), 'text')),
     linie,
   )
   if (!titel.isConnected) rahmen.append(titel)
