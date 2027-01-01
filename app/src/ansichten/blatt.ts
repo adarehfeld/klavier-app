@@ -1,13 +1,14 @@
 /** Ein Stück oder ein Teil davon durchspielen: Die App hört zu, blättert mit und zeigt erst danach, was auffiel. */
 
-import type { Ergebnis } from '../kern/bewerten'
+import { bewerteAusdruck, lautstaerkelinie, type Ausdruck, type AusdruckWunsch, type Pedalweg } from '../kern/ausdruck'
+import type { Ergebnis, Gespielt } from '../kern/bewerten'
 import { Folger } from '../kern/folgen'
 import type { Spielplan } from '../kern/spielplan'
 import { bildeBloecke, blaettere, type Haelften } from '../kern/umblaettern'
 import { WERTE_HOEREN } from '../kern/werte'
 import { beiVerbindung, hoere, pianoDa } from '../klavier'
 import { el, knopf } from '../oberflaeche'
-import { loescheFehler, setze, zeigeFehler, type Zeile } from '../satz'
+import { loescheFehler, loescheLautstaerke, setze, zeigeFehler, zeigeLautstaerke, type Zeile } from '../satz'
 import type { Lauf } from './uebung'
 
 const LINIE = 1.75
@@ -24,8 +25,10 @@ export interface BlattWunsch {
   komponist: string
   /** Im Werk mit mehreren Stücken nach jedem Stück anhalten */
   jeTeil: boolean
-  /** Nach dem Spielen. Zurück kommt der Knopf unten rechts, oder nichts, wenn es von selbst weitergeht. */
-  nachher: (e: Ergebnis, folger: Folger) => { text: string; tun: () => void } | undefined
+  /** Soll auch der Ausdruck bewertet und gezeigt werden? */
+  ausdruck?: Pick<AusdruckWunsch, 'xml' | 'melodie' | 'bereiche' | 'abschnitte'>
+  /** Nach dem Spielen. Zurück kommen der Knopf unten rechts und ein Satz dazu, oder nichts, wenn es von selbst weitergeht. */
+  nachher: (e: Ergebnis, folger: Folger, ausdruck?: Ausdruck) => { text: string; tun: () => void; tipp?: string } | undefined
 }
 export interface Blatt extends Lauf { vonVorn(schritt: number): void }
 
@@ -46,6 +49,9 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
   let stille = 0
   let warte = 0
   const gedrueckt = new Set<number>()
+  /** Noch klingende Töne, damit beim Loslassen ihre Länge dazukommt */
+  const klingt = new Map<number, Gespielt>()
+  let pedal: Pedalweg[] = []
 
   const male = () => {
     ;[oben, unten].forEach((h, i) => {
@@ -56,15 +62,14 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
       if (inhalt.length !== h.children.length || inhalt.some((e, k) => h.children[k] !== e)) h.replaceChildren(...inhalt)
     })
   }
-  const verteile = () => {
+  const teileAuf = () => {
     const platz = (innerHeight - flaeche.getBoundingClientRect().top - scrollY) / 2
     for (const h of [oben, unten]) h.style.height = `${platz}px`
     unten.replaceChildren()
     oben.replaceChildren(titel)
     bloecke = bildeBloecke(zeilen.map((z) => z.hoehe + ABSTAND), platz, titel.offsetHeight)
-    stand = [0, bloecke.length > 1 ? 1 : undefined]
-    male()
   }
+  const verteile = () => { teileAuf(); zeigeSeite(0) }
   const zeigeSeite = (seite: number) => {
     stand = [seite * 2, seite * 2 + 1 < bloecke.length ? seite * 2 + 1 : undefined]
     male()
@@ -82,9 +87,9 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
     const platz = fuss.getBoundingClientRect().top - oberkante - 12
     if (tief > platz) flaeche.style.transform = `scale(${platz / tief})`
   }
-  const zeigeKnopf = (k?: { text: string; tun: () => void }) => {
+  const zeigeKnopf = (k?: { text: string; tun: () => void; tipp?: string }) => {
     fuss.hidden = !k
-    fuss.replaceChildren(...(k ? [knopf(k.text, k.tun, 'haupt')] : []))
+    fuss.replaceChildren(...(k?.tipp ? [el('div', { className: 'tipp', textContent: k.tipp })] : []), ...(k ? [knopf(k.text, k.tun, 'haupt')] : []))
     rueckeZusammen()
   }
   const vonVorn = (schritt: number) => {
@@ -92,7 +97,9 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
     start = schritt
     ergebnis = undefined
     folger = new Folger(plan, start)
+    pedal = []
     loescheFehler(zeilen)
+    if (zeilen.some((z) => z.ohneLinie)) { loescheLautstaerke(zeilen); teileAuf() }
     zeigeKnopf()
     const s = plan.schritte[start]
     zeigeSeite(s ? Math.floor(blockVon(zeileVon(s.takt)) / 2) : 0)
@@ -101,10 +108,18 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
     // Ein paar Töne zwischendurch sind kein Durchspielen
     if (folger.gespielt.length < Math.min(4, plan.schritte.length)) { folger = new Folger(plan, start); return }
     ergebnis = folger.werteAus()
-    zeigeFehler(zeilen, new Map([...ergebnis.fehler].map(([t, f]) => [taktIds[t]!, f.noten])))
-    const erster = Math.min(...ergebnis.fehler.keys())
-    if (Number.isFinite(erster)) zeigeSeite(Math.floor(blockVon(zeileVon(erster)) / 2))
-    zeigeKnopf(o.nachher(ergebnis, folger))
+    const ausdruck = o.ausdruck && bewerteAusdruck({ ...o.ausdruck, plan, treffer: ergebnis.treffer, pedal })
+    const auffaellig = new Map([...ergebnis.fehler].map(([t, f]) => [t, f.noten] as const))
+    for (const b of ausdruck?.befunde ?? []) for (let t = b.zeige[0]; t <= b.zeige[1]; t++) if (!auffaellig.has(t)) auffaellig.set(t, new Set())
+    const k = o.nachher(ergebnis, folger, ausdruck)
+    // Geht es gleich weiter, bleibt das Blatt, wie es ist
+    if (!k) return
+    zeigeFehler(zeilen, new Map([...auffaellig].map(([t, n]) => [taktIds[t]!, n])))
+    if (ausdruck) { zeigeLautstaerke(zeilen, lautstaerkelinie(plan, ergebnis.treffer)); teileAuf() }
+    // Aufschlagen, wo zuerst etwas auffiel. Sonst dort bleiben, wo ich gerade war.
+    const erster = auffaellig.size ? Math.min(...auffaellig.keys()) : plan.schritte[folger.stelle]!.takt
+    zeigeSeite(Math.floor(blockVon(zeileVon(erster)) / 2))
+    zeigeKnopf(k)
   }
   const warteAufStille = () => {
     clearTimeout(stille)
@@ -114,16 +129,24 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
   }
   const nichtMehrHoeren = hoere((e) => {
     if (e.art === 'an') gedrueckt.add(e.ton)
-    else if (e.art === 'aus') gedrueckt.delete(e.ton)
-    else return
+    else if (e.art === 'aus') {
+      gedrueckt.delete(e.ton)
+      const g = klingt.get(e.ton)
+      if (g) { g.ende = e.zeit; klingt.delete(e.ton) }
+    } else {
+      if (e.art === 'pedal' && !ergebnis && !angehalten) pedal.push({ zeit: e.zeit, unten: e.wert > 0 })
+      return
+    }
     if (ergebnis || angehalten) return
     if (e.art === 'an') {
-      const p = folger.spiele({ hoehe: e.ton, zeit: e.zeit, staerke: e.wert })
+      const g: Gespielt = { hoehe: e.ton, zeit: e.zeit, staerke: e.wert }
+      klingt.set(e.ton, g)
+      const p = folger.spiele(g)
       if (p >= 0) { stand = blaettere(stand, reihe, plan.schritte[p]!.folge, blockVon); male() }
     }
     warteAufStille()
   })
-  const unterbrochen = () => { gedrueckt.clear(); clearTimeout(stille); folger.unterbrochen() }
+  const unterbrochen = () => { gedrueckt.clear(); klingt.clear(); clearTimeout(stille); folger.unterbrochen() }
   const nichtMehrVerbunden = beiVerbindung(() => { if (!pianoDa()) unterbrochen() })
 
   // Solange ich nicht spiele, blättere ich durch Tippen: links zurück, sonst weiter

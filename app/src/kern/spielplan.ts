@@ -19,7 +19,7 @@ export interface Schritt {
   erlaubt: number[]
   fermate: boolean
 }
-export interface Spielplan { schritte: Schritt[]; folge: number[]; laenge: number; umstaende: Umstaende[]; rubato: Set<number> }
+export interface Spielplan { schritte: Schritt[]; folge: number[]; /** Beginn jedes gespielten Takts in Teilen */ anfaenge: number[]; laenge: number; umstaende: Umstaende[]; rubato: Set<number> }
 
 interface TaktInfo { anfang: boolean; ende: boolean; mal: number; klammer?: number[]; fine: boolean; dacapo: boolean; dalsegno: boolean; segno: boolean; zurCoda: boolean; coda: boolean }
 
@@ -109,8 +109,10 @@ export function baueSpielplan(xml: Document, wunsch: { von?: number; bis?: numbe
   takte.forEach((t, i) => { if (/\b(rit|rall|ritard|rallent|ritenuto|accel|rubato)/i.test([...t.getElementsByTagName('words')].map((w) => w.textContent ?? '').join(' '))) rubato.add(i) })
   const teile = teileVon(xml)
   let anfang = 0
+  const anfaenge: number[] = []
   folge.forEach((nr, stelle) => {
     const takt = takte[nr]!
+    anfaenge.push(anfang)
     const z = zerlege(takt)
     const laenge = Math.max(0, ...z.stimmen.flatMap((s) => s.ereignisse.map((e) => e.start + e.dauer))) || u.get(takt)!.soll
     const hier = new Map<number, Schritt>()
@@ -153,7 +155,7 @@ export function baueSpielplan(xml: Document, wunsch: { von?: number; bis?: numbe
     schritte.push(...[...hier.values()].filter((s) => s.toene.length).sort((a, b) => a.zeit - b.zeit))
     anfang += laenge
   })
-  return { schritte, folge, laenge: anfang, umstaende: takte.map((t) => u.get(t)!), rubato }
+  return { schritte, folge, anfaenge, laenge: anfang, umstaende: takte.map((t) => u.get(t)!), rubato }
 }
 
 /** Länge eines Schlags in Teilen. Im 6/8 zählt man punktierte Viertel. */

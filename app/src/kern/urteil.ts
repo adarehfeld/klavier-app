@@ -1,7 +1,8 @@
 /** Übersetzt, was beim Zuhören herauskam, in das, was die Methode wissen muss. */
 
+import type { Ausdruck } from './ausdruck'
 import type { Ergebnis } from './bewerten'
-import type { TaktUrteil, Uebungsergebnis } from './lernen'
+import type { Auffaelligkeit, TaktUrteil, Uebungsergebnis } from './lernen'
 import type { Warten } from './warten'
 
 export function ausWarten(w: Warten, taktIds: string[]): Uebungsergebnis {
@@ -28,3 +29,6 @@ export function ausErgebnis(e: Ergebnis, taktIds: string[], zieltempo?: number, 
     tempo: e.tempo && zieltempo ? e.tempo / zieltempo : undefined,
   }
 }
+
+export const mitKennungen = (a: Ausdruck, taktIds: string[]): Auffaelligkeit[] =>
+  a.befunde.map((b) => ({ ...b, zeige: [taktIds[b.zeige[0]]!, taktIds[b.zeige[1]]!], uebe: [taktIds[b.uebe[0]]!, taktIds[b.uebe[1]]!] }))

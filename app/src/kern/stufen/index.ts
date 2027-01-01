@@ -5,11 +5,9 @@ import { aufwaermen as stufe1, type Aufwaermuebung, type AufwaermWunsch } from '
 export type { Aufwaermuebung, AufwaermWunsch }
 const STUFEN: Record<number, (w: AufwaermWunsch) => Aufwaermuebung[]> = { 1: stufe1 }
 
-/**
- * Zwei Übungen am Tag, jeden Tag andere. `runde` zählt die Tage mit Aufwärmen.
- */
-export function aufwaermuebung(stufe: number, w: AufwaermWunsch, nr: 0 | 1): Aufwaermuebung {
+/** Jeder Durchgang bringt eine andere Übung. `nr` zählt alle Durchgänge, auch über die Tage hinweg. */
+export function aufwaermuebung(stufe: number, w: Omit<AufwaermWunsch, 'variante'>, nr: number): Aufwaermuebung {
   const hoechste = Math.max(...Object.keys(STUFEN).map(Number).filter((s) => s <= stufe), 1)
-  const alle = STUFEN[hoechste]!(w)
-  return alle[(w.runde * 2 + nr) % alle.length]!
+  const arten = STUFEN[hoechste]!({ ...w, variante: 0 }).length
+  return STUFEN[hoechste]!({ ...w, variante: Math.floor(nr / arten) })[nr % arten]!
 }

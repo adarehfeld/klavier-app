@@ -289,11 +289,11 @@ describe('Übezeit', () => {
 
 describe('Aufwärmen und Notenlesen', () => {
   const xml = lade('abendgang')
-  const w = { xml, teil: '', tonart: tonartVon(xml), runde: 0 }
+  const w = { xml, teil: '', tonart: tonartVon(xml), haken: [] as string[], variante: 0 }
   it('bleibt in den Grenzen von Stufe 1', () => {
-    for (let q = -6; q <= 6; q++) for (const moll of [false, true]) for (const runde of [0, 5]) {
+    for (let q = -6; q <= 6; q++) for (const moll of [false, true]) for (let variante = 0; variante < 24; variante++) {
       const tonart = { ...w.tonart, quinten: q, moll, ...(({ grundton, alter }) => ({ grundton, alter }))(tonartAusTest(q, moll)) }
-      for (const a of aufwaermen({ ...w, tonart, runde })) {
+      for (const a of aufwaermen({ ...w, tonart, variante })) {
         if (a.ausDemStueck) continue
         const p = baueSpielplan(a.xml, { von: a.von, bis: a.bis })
         for (const h of ['rechts', 'links'] as const) {
@@ -301,19 +301,23 @@ describe('Aufwärmen und Notenlesen', () => {
           if (t.length) expect(Math.max(...t.map((x) => x.hoehe)) - Math.min(...t.map((x) => x.hoehe))).toBeLessThanOrEqual(12)
         }
         const u = umstaende(a.xml)
-        for (const t of takteVon(a.xml)) expect(u.get(t)!.quinten).toBe(a.name === 'rhythmus' ? w.tonart.quinten : q)
+        for (const t of takteVon(a.xml)) expect(u.get(t)!.quinten).toBe(a.name === 'rhythmus' ? w.tonart.quinten : a.tonart.quinten)
+        expect(Math.abs(a.tonart.quinten)).toBeLessThanOrEqual(Math.max(3, Math.abs(q)))
       }
     }
   })
-  it('kennt die Tonart und wechselt jeden Tag', () => {
+  it('bringt bei jedem Durchgang etwas anderes', () => {
     expect(tonartName(w.tonart)).toMatch(/-(Dur|Moll)$/)
-    const namen = [0, 1, 2].map((runde) => ([0, 1] as const).map((nr) => aufwaermuebung(1, { ...w, runde }, nr).name))
-    for (const [a, b] of namen) expect(a).not.toBe(b)
-    expect(namen[0]).not.toEqual(namen[1])
+    const alle = Array.from({ length: 40 }, (_, nr) => aufwaermuebung(1, w, nr))
+    for (let i = 1; i < alle.length; i++) expect(alle[i]!.name).not.toBe(alle[i - 1]!.name)
+    // Was gesetzt ist, wiederholt sich frühestens nach über einer Woche
+    const gesetzt = alle.filter((a) => !a.ausDemStueck).map((a) => a.xml.documentElement.outerHTML)
+    expect(new Set(gesetzt).size).toBe(gesetzt.length)
+    expect(new Set(alle.filter((a) => a.name === 'begleitung').map((a) => a.von)).size).toBeGreaterThan(1)
   })
   it('nimmt die Hakelstelle nur, wenn es eine gibt', () => {
     expect(aufwaermen(w).some((a) => a.name === 'haken')).toBe(false)
-    expect(aufwaermen({ ...w, haken: takteVon(xml)[3]!.getAttribute('id')! }).find((a) => a.name === 'haken')).toMatchObject({ von: 2, bis: 3 })
+    expect(aufwaermen({ ...w, haken: [takteVon(xml)[3]!.getAttribute('id')!] }).find((a) => a.name === 'haken')).toMatchObject({ von: 2, bis: 3 })
   })
   it('liest nur Töne aus dem Stück und schwache öfter', () => {
     const v = lesevorrat(xml)

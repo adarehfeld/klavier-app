@@ -1,9 +1,9 @@
 /** Ein Stück aus der Bibliothek frei spielen. Das zählt nicht für die Übezeit. */
 
-import { verbucheFreiesSpiel, notenVon } from '../fortschritt'
+import { ladeLern, verbucheFreiesSpiel, notenVon } from '../fortschritt'
 import { takteVon, teileVon } from '../kern/partitur'
 import { baueSpielplan } from '../kern/spielplan'
-import { ausErgebnis } from '../kern/urteil'
+import { ausErgebnis, mitKennungen } from '../kern/urteil'
 import { beiVerbindung, pianoHinweis, verbindePiano } from '../klavier'
 import { bleibWach, el, fehlertext, frage, knopf, pausezeichen, zeige } from '../oberflaeche'
 import { aendere, loescheStueck, stueck } from '../stuecke'
@@ -11,6 +11,9 @@ import { angabenfelder } from './angaben'
 import { bearbeiter } from './bearbeiter'
 import { bibliothek } from './bibliothek'
 import { blatt, type Blatt } from './blatt'
+import { ladeBereiche } from './kalibrieren'
+import { grenzen } from './ueben'
+import { tipp } from './worte'
 
 type Zurueck = Parameters<typeof zeige>[0]
 
@@ -43,18 +46,22 @@ export const notenblatt = (id: string, zurueck: Zurueck) => async (rahmen: HTMLE
     d.showModal()
   }
 
+  const bereiche = await ladeBereiche()
+  const abschnitte = grenzen(await ladeLern(s), taktIds)
   let b: Blatt | undefined
   try {
     b = await blatt({
       flaeche, fuss, noten: xml, plan, taktIds, titel: s.titel, komponist: s.komponist, jeTeil: true,
-      nachher: (e, folger) => {
+      ausdruck: { xml, melodie: s.melodie, bereiche, abschnitte },
+      nachher: (e, folger, ausdruck) => {
         void verbucheFreiesSpiel(id, ausErgebnis(e, taktIds)).catch((f: unknown) => { links.textContent = fehlertext(f) })
         // Nach dem Schluss eines Stücks ist das nächste dran, nach einem Abbruch dasselbe
         const teil = plan.schritte[folger.stelle]!.teil
         const start = Math.max(0, plan.schritte.findIndex((x) => x.teil === teil + (folger.amEnde ? 1 : 0)))
         const dran = plan.schritte[start]!.teil
         links.textContent = ''
-        return { text: dran === teil ? 'Weiter' : `Weiter mit Nr. ${teileVon(xml)[dran]!.name}`, tun: () => { b!.vonVorn(start); maleLinks() } }
+        const auffaellig = ausdruck ? mitKennungen(ausdruck, taktIds) : []
+        return { text: dran === teil ? 'Weiter' : `Weiter mit Nr. ${teileVon(xml)[dran]!.name}`, tun: () => { b!.vonVorn(start); maleLinks() }, tipp: auffaellig[0] && tipp(xml, auffaellig[0]) }
       },
     })
   } catch (f) { flaeche.append(el('p', { textContent: fehlertext(f) })); return }

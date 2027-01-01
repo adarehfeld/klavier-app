@@ -2,17 +2,17 @@
 
 import { ausschnitt } from '../ausschnitt'
 import { setzeKind, istPause, kind, kinder, neu, setzeZusammen, system, takteVon, teileVon, umstaende, vergibKennungen, zerlege, type Ereignis } from '../partitur'
-import { midi, setzeUebung, stufeUeber, tonhoeheVon, type Klang, type Takt, type Tonart, type Tonhoehe } from '../setzer'
+import { midi, setzeUebung, stufeUeber, tonartAus, tonhoeheVon, type Klang, type Takt, type Tonart, type Tonhoehe } from '../setzer'
 import type { Hand } from '../spielplan'
 
 export interface AufwaermWunsch {
   xml: Document
   teil: string
   tonart: Tonart
-  /** Takt, der zuletzt am meisten gehakt hat */
-  haken?: string
-  /** Wie oft das Aufwärmen schon dran war. Spätere Runden sind etwas anders. */
-  runde: number
+  /** Takte, die zuletzt gehakt haben, die schlimmsten zuerst */
+  haken: string[]
+  /** Zählt weiter, sobald alle Arten einmal dran waren. Jede Zahl ergibt eine andere Übung. */
+  variante: number
 }
 export interface Aufwaermuebung {
   name: 'fuenf' | 'tonleiter' | 'dreiklang' | 'begleitung' | 'rhythmus' | 'haken'
@@ -21,6 +21,7 @@ export interface Aufwaermuebung {
   von: number
   bis: number
   hand?: Hand
+  tonart: Tonart
   /** Aus dem Stück selbst, dann stimmen Taktnummern */
   ausDemStueck: boolean
 }
@@ -32,46 +33,114 @@ function lage(t: Tonart, hand: Hand): Tonhoehe {
   if (midi(p) > 67) p.oktave = 3
   return hand === 'rechts' ? p : { ...p, oktave: p.oktave - 1 }
 }
-const eigene = (takte: Takt[], q: number, name: Aufwaermuebung['name']): Aufwaermuebung =>
-  ({ name, art: 'warten', xml: setzeUebung(takte, q), von: 0, bis: takte.length - 1, ausDemStueck: false })
+const eigene = (takte: Takt[], t: Tonart, name: Aufwaermuebung['name']): Aufwaermuebung =>
+  ({ name, art: 'warten', xml: setzeUebung(takte, t.quinten), von: 0, bis: takte.length - 1, tonart: t, ausDemStueck: false })
+const waehle = <T>(aus: readonly T[], n: number): T => aus[((n % aus.length) + aus.length) % aus.length]!
 
-function fuenfFinger({ tonart: t, runde }: AufwaermWunsch): Aufwaermuebung {
-  const hin = [0, 1, 2, 3, 4, 3, 2, 1]
+/** Die Tonart des Stücks und ihre Nachbarn: parallele Tonart, eine Quinte höher, eine tiefer. Nie mehr Vorzeichen als drei oder als im Stück. */
+function verwandt(t: Tonart, n: number): Tonart {
+  const grenze = Math.max(3, Math.abs(t.quinten))
+  const alle = [t, tonartAus(t.quinten, !t.moll), tonartAus(t.quinten + 1, t.moll), tonartAus(t.quinten - 1, t.moll)]
+  return waehle(alle.filter((x) => Math.abs(x.quinten) <= grenze), n)
+}
+
+/** Acht Stufen im Fünftonraum, danach kommt wieder der erste Ton */
+const WEGE = [
+  [0, 1, 2, 3, 4, 3, 2, 1], [0, 2, 1, 3, 2, 4, 3, 1], [4, 3, 2, 1, 0, 1, 2, 3], [0, 1, 2, 0, 1, 2, 3, 1], [0, 2, 4, 2, 3, 1, 2, 1],
+  [4, 2, 3, 1, 2, 0, 1, 3], [0, 1, 0, 2, 0, 3, 0, 4], [2, 1, 0, 1, 2, 3, 4, 3], [0, 3, 1, 4, 2, 3, 1, 2], [4, 3, 4, 2, 4, 1, 4, 0],
+]
+/** Rhythmen für vier Töne in einem Takt */
+const RHYTHMEN = [[48, 48, 48, 48], [72, 24, 48, 48], [48, 48, 72, 24], [72, 24, 72, 24]]
+/** Und für acht Töne in einem Takt */
+const ACHTEL = Array<number>(8).fill(24)
+
+function fuenfFinger({ tonart, variante: v }: AufwaermWunsch): Aufwaermuebung {
+  const t = verwandt(tonart, v)
+  const weg = waehle(WEGE, v)
+  const rhythmus = waehle([...RHYTHMEN, ACHTEL], v)
   const lauf = (h: Hand, wege: number[]): Klang[][] => {
     const g = lage(t, h)
-    return [wege.slice(0, 4).map((n) => klang(stufeUeber(g, n, t.quinten))), wege.slice(4).map((n) => klang(stufeUeber(g, n, t.quinten))), [klang(stufeUeber(g, wege[0]!, t.quinten), 192)]]
+    const toene = [...wege, wege[0]!].map((n) => stufeUeber(g, n, t.quinten))
+    if (rhythmus === ACHTEL) return [toene.slice(0, 8).map((x) => klang(x, 24)), [klang(toene[8]!, 192)]]
+    return [toene.slice(0, 4).map((x, i) => klang(x, rhythmus[i])), toene.slice(4, 8).map((x, i) => klang(x, rhythmus[i])), [klang(toene[8]!, 192)]]
   }
-  // Gegengleich: Beide Hände beginnen mit dem Daumen
-  const takte: Takt[] = runde >= 3
-    ? lauf('rechts', hin).map((rechts, i) => ({ rechts, links: lauf('links', hin.map((n) => 4 - n))[i]! }))
-    : [...lauf('rechts', hin).map((rechts) => ({ rechts })), ...lauf('links', hin).map((links) => ({ links }))]
-  return eigene(takte, t.quinten, 'fuenf')
+  const rechts = lauf('rechts', weg)
+  const links = lauf('links', weg)
+  const zusammen = (l: Klang[][]) => rechts.map((r, i) => ({ rechts: r, links: l[i]! }))
+  const haende: Takt[][] = [
+    [...rechts.map((rechts) => ({ rechts })), ...links.map((links) => ({ links }))],
+    [...links.map((links) => ({ links })), ...rechts.map((rechts) => ({ rechts }))],
+    // Gegengleich: Beide Hände spielen dieselben Finger
+    zusammen(lauf('links', weg.map((n) => 4 - n))),
+  ]
+  // Zusammen erst, wenn jede Hand das Muster schon einzeln hatte, und nicht in Achteln
+  return eigene(rhythmus === ACHTEL || v < 3 ? waehle(haende.slice(0, 2), v) : waehle(haende, v), t, 'fuenf')
 }
 
-function tonleiter({ tonart: t }: AufwaermWunsch): Aufwaermuebung {
-  const lauf = (h: Hand): Klang[][] => {
-    const g = lage(t, h)
+function tonleiter({ tonart, variante: v }: AufwaermWunsch): Aufwaermuebung {
+  const t = verwandt(tonart, v)
+  const hin = [0, 1, 2, 3, 4, 5, 6, 7]
+  const her = [...hin].reverse()
+  const ton = (h: Hand, n: number) => {
+    const p = stufeUeber(lage(t, h), n, t.quinten)
     // In Moll mit erhöhter siebter Stufe
-    const ton = (n: number) => { const p = stufeUeber(g, n, t.quinten); return t.moll && n === 6 ? { ...p, alter: p.alter + 1 } : p }
-    return [[0, 1, 2, 3, 4, 5, 6, 7].map((n) => klang(ton(n), 24)), [...[6, 5, 4, 3, 2, 1].map((n) => klang(ton(n), 24)), klang(ton(0))]]
+    return t.moll && n === 6 ? { ...p, alter: p.alter + 1 } : p
   }
-  return eigene([...lauf('rechts').map((rechts) => ({ rechts })), ...lauf('links').map((links) => ({ links }))], t.quinten, 'tonleiter')
+  const viertel = (h: Hand, stufen: number[]): Klang[] => stufen.map((n) => klang(ton(h, n)))
+  const achtel = (h: Hand, stufen: number[]): Klang[] => stufen.map((n) => klang(ton(h, n), 24))
+  const schluss = (h: Hand, n: number): Klang[] => [klang(ton(h, n), 192)]
+  const einzeln = (f: (h: Hand) => Klang[][]): Takt[] => {
+    const [a, b]: Hand[] = v % 2 ? ['links', 'rechts'] : ['rechts', 'links']
+    return [...f(a!).map((k) => ({ [a!]: k })), ...f(b!).map((k) => ({ [b!]: k }))]
+  }
+  const arten: (() => Takt[])[] = [
+    () => einzeln((h) => [achtel(h, hin), achtel(h, her), schluss(h, 0)]),
+    // Von oben nach unten und zurück
+    () => einzeln((h) => [achtel(h, her), achtel(h, hin), schluss(h, 7)]),
+    // Die Hände teilen sich die Tonleiter: links die untere Hälfte, rechts die obere
+    () => [{ links: viertel('links', [0, 1, 2, 3]) }, { rechts: viertel('links', [4, 5, 6, 7]) }, { rechts: viertel('links', [7, 6, 5, 4]) }, { links: viertel('links', [3, 2, 1, 0]) }],
+    // Punktiert
+    () => einzeln((h) => [hin.slice(0, 4), hin.slice(4)].map((x) => x.map((n, i) => klang(ton(h, n), i % 2 ? 24 : 72)))),
+    // Immer zwei Schritte vor und einen zurück
+    () => einzeln((h) => [achtel(h, [0, 1, 2, 1, 2, 3, 4, 3]), achtel(h, [4, 5, 6, 5, 6, 7, 6, 5]), schluss(h, 7)]),
+    // In Terzen
+    () => einzeln((h) => [viertel(h, [0, 2, 1, 3]), viertel(h, [2, 4, 3, 5]), viertel(h, [4, 2, 1, 0])]),
+  ]
+  return eigene(waehle(arten, v)(), t, 'tonleiter')
 }
 
-function dreiklang({ tonart: t }: AufwaermWunsch): Aufwaermuebung {
-  const lauf = (h: Hand): Klang[][] => {
-    const g = lage(t, h)
-    const [a, b, c] = [0, 2, 4].map((n) => stufeUeber(g, n, t.quinten)) as [Tonhoehe, Tonhoehe, Tonhoehe]
-    return [[klang(a), klang(b), klang(c), klang(b)], [klang([a, b, c], 192)]]
+function dreiklang({ tonart, variante: v }: AufwaermWunsch): Aufwaermuebung {
+  const t = verwandt(tonart, v + 1)
+  const ton = (h: Hand, n: number) => stufeUeber(lage(t, h), n, t.quinten)
+  /** Grundstellung und die beiden Umkehrungen */
+  const LAGEN = [[0, 2, 4], [2, 4, 7], [-3, 0, 2]]
+  const gebrochen = (h: Hand, stufen: number[], weg: number[]): Klang[] => weg.map((i) => klang(ton(h, stufen[i]!)))
+  const akkord = (h: Hand, stufen: number[], dauer = 192): Klang => klang(stufen.map((n) => ton(h, n)), dauer)
+  const einzeln = (f: (h: Hand) => Klang[][]): Takt[] => {
+    const [a, b]: Hand[] = v % 2 ? ['links', 'rechts'] : ['rechts', 'links']
+    return [...f(a!).map((k) => ({ [a!]: k })), ...f(b!).map((k) => ({ [b!]: k }))]
   }
-  return eigene([...lauf('rechts').map((rechts) => ({ rechts })), ...lauf('links').map((links) => ({ links }))], t.quinten, 'dreiklang')
+  const umkehrung = waehle(LAGEN, Math.floor(v / 2))
+  // Erste, vierte und fünfte Stufe in enger Lage
+  const KADENZ = [[0, 2, 4], [0, 3, 5], [-1, 1, 4], [0, 2, 4]]
+  const arten: (() => Takt[])[] = [
+    () => einzeln((h) => [gebrochen(h, umkehrung, [0, 1, 2, 1]), [akkord(h, umkehrung)]]),
+    () => einzeln((h) => [gebrochen(h, umkehrung, [0, 2, 1, 2]), [akkord(h, umkehrung, 96), akkord(h, umkehrung, 96)]]),
+    // Die Kadenz, eine Hand
+    () => { const h: Hand = v % 4 < 2 ? 'links' : 'rechts'; return KADENZ.map((x) => ({ [h]: [akkord(h, x)] })) },
+    // Ein Dreiklang wandert von links nach rechts
+    () => [{ links: gebrochen('links', LAGEN[0]!, [0, 1, 2, 1]) }, { rechts: gebrochen('rechts', LAGEN[0]!, [0, 1, 2, 1]) }, { rechts: [akkord('rechts', LAGEN[0]!)], links: [klang(ton('links', 0), 192)] }],
+    // Die Kadenz gebrochen
+    () => { const h: Hand = v % 4 < 2 ? 'rechts' : 'links'; return KADENZ.map((x, i) => ({ [h]: i < 3 ? gebrochen(h, x, [0, 1, 2, 1]) : [akkord(h, x)] })) },
+  ]
+  return eigene(waehle(arten, v)(), t, 'dreiklang')
 }
 
 const ereignisse = (takt: Element, staff: string): Ereignis[] =>
   zerlege(takt).stimmen.flatMap((s) => s.ereignisse).filter((e) => e.dauer && !istPause(e.noten[0]!) && system(e.noten[0]!) === staff).sort((a, b) => a.start - b.start)
 
-/** Das häufigste Muster der linken Hand, dort wo es im Stück steht */
-function begleitmuster({ xml, teil }: AufwaermWunsch): Aufwaermuebung | undefined {
+/** Die häufigsten Muster der linken Hand, dort wo sie im Stück stehen. Jedes Mal ein anderes oder an einer anderen Stelle. */
+function begleitmuster({ xml, teil, tonart, variante }: AufwaermWunsch): Aufwaermuebung | undefined {
   const t = teileVon(xml).find((x) => x.name === teil) ?? teileVon(xml)[0]!
   const takte = takteVon(xml)
   const muster = Array.from({ length: t.bis - t.von + 1 }, (_, i) => {
@@ -82,25 +151,26 @@ function begleitmuster({ xml, teil }: AufwaermWunsch): Aufwaermuebung | undefine
   })
   const zahl = new Map<string, number>()
   for (const m of muster) if (m) zahl.set(m, (zahl.get(m) ?? 0) + 1)
-  const [bestes, mal] = [...zahl].sort((a, b) => b[1] - a[1])[0] ?? ['', 0]
-  if (mal < 2) return undefined
-  let beste: [number, number] = [0, -1]
-  for (let i = 0; i < muster.length; i++) {
-    let k = i
-    while (k < muster.length && muster[k] === bestes && k - i < 4) k++
-    if (k - 1 - i > beste[1] - beste[0]) beste = [i, k - 1]
+  const stellen: { mal: number; von: number; bis: number }[] = []
+  for (let i = 0; i < muster.length;) {
+    let k = i + 1
+    while (k < muster.length && muster[k] === muster[i] && k - i < 4) k++
+    const mal = zahl.get(muster[i]!) ?? 0
+    // Ein einzelner Takt wäre zu kurz, dann kommt der nächste dazu
+    if (mal >= 2) stellen.push(k - i > 1 ? { mal, von: i, bis: k - 1 } : i + 1 < muster.length ? { mal, von: i, bis: i + 1 } : { mal, von: i - 1, bis: i })
+    i = k
   }
-  // Ein einzelner Takt wäre zu kurz, dann kommt der nächste dazu
-  if (beste[0] === beste[1]) { if (beste[1] + 1 < muster.length) beste[1]++; else beste[0]-- }
-  return { name: 'begleitung', art: 'warten', xml, von: t.von + beste[0], bis: t.von + beste[1], hand: 'links', ausDemStueck: true }
+  if (!stellen.length) return undefined
+  const s = waehle(stellen.sort((a, b) => b.mal - a.mal || (b.bis - b.von) - (a.bis - a.von) || a.von - b.von), variante)
+  return { name: 'begleitung', art: 'warten', xml, von: t.von + s.von, bis: t.von + s.bis, hand: 'links', tonart, ausDemStueck: true }
 }
 
-/** Der Takt mit dem schwierigsten Rhythmus, zweimal hintereinander auf einem einzigen Ton */
-function rhythmus({ xml, teil, tonart }: AufwaermWunsch): Aufwaermuebung | undefined {
+/** Ein schwieriger Rhythmus aus dem Stück, zweimal hintereinander auf einem einzigen Ton. Rhythmus und Ton wechseln. */
+function rhythmus({ xml, teil, tonart, variante }: AufwaermWunsch): Aufwaermuebung | undefined {
   const t = teileVon(xml).find((x) => x.name === teil) ?? teileVon(xml)[0]!
   const takte = takteVon(xml)
   const u = umstaende(xml)
-  let bester: { i: number; stimme: string; staff: string; punkte: number } | undefined
+  const gefunden = new Map<string, { i: number; stimme: string; staff: string; punkte: number }>()
   for (let i = t.von; i <= t.bis; i++) {
     const schlaglaenge = 192 / u.get(takte[i]!)!.schlagwert
     for (const s of zerlege(takte[i]!).stimmen) {
@@ -108,16 +178,18 @@ function rhythmus({ xml, teil, tonart }: AufwaermWunsch): Aufwaermuebung | undef
       if (!e.length || Math.max(...e.map((x) => x.start + x.dauer)) !== u.get(takte[i]!)!.soll || e[0]!.start || istPause(e[0]!.noten[0]!)) continue
       const punkte = e.reduce((n, x) => n + (kind(x.noten[0]!, 'dot') ? 2 : 0) + (x.dauer < 24 ? 2 : 0) + (kind(x.noten[0]!, 'time-modification') ? 1 : 0)
         + (x.start % schlaglaenge && x.start % schlaglaenge + x.dauer > schlaglaenge ? 2 : 0) + (istPause(x.noten[0]!) ? 1 : 0), 0) + new Set(e.map((x) => x.dauer)).size - 1
-      if (punkte > (bester?.punkte ?? 1)) bester = { i, stimme: s.nr, staff: system(e[0]!.noten[0]!), punkte }
+      const form = e.map((x) => `${istPause(x.noten[0]!) ? 'p' : ''}${x.dauer}`).join()
+      if (punkte > 1 && !gefunden.has(form)) gefunden.set(form, { i, stimme: s.nr, staff: system(e[0]!.noten[0]!), punkte })
     }
   }
-  if (!bester) return undefined
+  if (!gefunden.size) return undefined
+  const bester = waehle([...gefunden.values()].sort((a, b) => b.punkte - a.punkte).slice(0, 5), variante)
   const doc = ausschnitt(xml, bester.i, bester.i)
   const takt = takteVon(doc)[0]!
   const z = zerlege(takt)
   z.stimmen = z.stimmen.filter((s) => s.nr === bester.stimme)
   z.frei = []
-  const ton = lage(tonart, bester.staff === '2' ? 'links' : 'rechts')
+  const ton = stufeUeber(lage(tonart, bester.staff === '2' ? 'links' : 'rechts'), waehle([0, 2, 4, 1], variante), tonart.quinten)
   for (const s of z.stimmen) {
     s.danach = []
     s.ereignisse = s.ereignisse.filter((e) => e.dauer)
@@ -145,14 +217,16 @@ function rhythmus({ xml, teil, tonart }: AufwaermWunsch): Aufwaermuebung | undef
   takt.after(zweiter)
   for (const [i, m] of takteVon(doc).entries()) { m.setAttribute('number', `Ü${i + 1}`); m.removeAttribute('implicit') }
   vergibKennungen(doc)
-  return { name: 'rhythmus', art: 'tempo', xml: doc, von: 0, bis: 1, ausDemStueck: false }
+  return { name: 'rhythmus', art: 'tempo', xml: doc, von: 0, bis: 1, tonart, ausDemStueck: false }
 }
 
-function hakelstelle({ xml, haken }: AufwaermWunsch): Aufwaermuebung | undefined {
-  const i = haken ? takteVon(xml).findIndex((t) => t.getAttribute('id') === haken) : -1
-  if (i < 0) return undefined
+function hakelstelle({ xml, tonart, haken, variante }: AufwaermWunsch): Aufwaermuebung | undefined {
+  const takte = takteVon(xml)
+  const stellen = haken.map((h) => takte.findIndex((t) => t.getAttribute('id') === h)).filter((i) => i >= 0).slice(0, 4)
+  if (!stellen.length) return undefined
+  const i = waehle(stellen, variante)
   const anfang = teileVon(xml).some((t) => t.von === i)
-  return { name: 'haken', art: 'warten', xml, von: anfang ? i : i - 1, bis: i, ausDemStueck: true }
+  return { name: 'haken', art: 'warten', xml, von: anfang ? i : i - 1, bis: i, tonart, ausDemStueck: true }
 }
 
 const ALLE = [fuenfFinger, begleitmuster, tonleiter, hakelstelle, dreiklang, rhythmus]

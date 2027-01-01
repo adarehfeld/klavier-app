@@ -416,6 +416,9 @@ export function lautstaerke(xml: Document, id: string, wert: string): void {
   setzeZusammen(s.takt, s.z)
 }
 
+/** In welcher Hand die Melodie in diesem Takt liegt. Gilt nur für den Ausdruck. */
+export const setzeMelodie = (xml: Document, id: string, wo: 'rechts' | 'links' | 'beide'): void => { finde(xml, id).takt.setAttribute('melodie', wo) }
+
 const zeitpunkt = (xml: Document, s: Stelle) => takteVon(xml).indexOf(s.takt) * 1e6 + s.ereignis.start
 
 /** Crescendo, Decrescendo oder Pedal von einer Note bis zu einer anderen. Steht dort schon eins, verschwindet es. */

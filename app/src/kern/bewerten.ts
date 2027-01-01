@@ -5,7 +5,10 @@ import { schlag } from './spielplan'
 import { VIERTEL } from './partitur'
 import { WERTE_HOEREN as W } from './werte'
 
-export interface Gespielt { hoehe: number; zeit: number; staerke: number }
+/** `ende` kommt beim Loslassen dazu */
+export interface Gespielt { hoehe: number; zeit: number; staerke: number; ende?: number }
+/** Ein richtig gespielter Ton und wo er im Plan steht */
+export interface Treffer { schritt: number; ton: number; g: Gespielt }
 export interface TaktFehler {
   /** Kennungen der Noten, die falsch waren oder fehlten */
   noten: Set<string>
@@ -20,6 +23,7 @@ export interface Ergebnis {
   vollstaendig: boolean
   richtigeToene: number
   alleToene: number
+  treffer: Treffer[]
   /** Schläge pro Minute, wenn messbar */
   tempo?: number
 }
@@ -46,11 +50,13 @@ export function bewerteTempo(plan: Spielplan, gespielt: Gespielt[], beginn: numb
   }))
   // Die am besten passenden Paare zuerst
   const vergeben = new Map<string, number>()
+  const treffer: Treffer[] = []
   for (const p of paare.sort((a, b) => Math.abs(a.d) - Math.abs(b.d))) {
     const k = `${p.schritt}:${p.ton}`
     if (!frei.has(p.i) || vergeben.has(k)) continue
     frei.delete(p.i)
     vergeben.set(k, p.d)
+    treffer.push({ schritt: p.schritt, ton: p.ton, g: gespielt[p.i]! })
   }
   plan.schritte.forEach((s, si) => {
     const zier = s.erlaubt.length > 0
@@ -72,7 +78,7 @@ export function bewerteTempo(plan: Spielplan, gespielt: Gespielt[], beginn: numb
     const erlaubt = plan.schritte.some((s) => s.erlaubt.length && Math.abs(s.zeit - teil) * ms < 1200 && (s.erlaubt.includes(g.hoehe) || s.toene.some((t) => t.hoehe === g.hoehe)))
     if (nah && !erlaubt) merke(fehler, nah.takt).zusatz++
   }
-  return { fehler, gespielteTakte: new Set(plan.schritte.map((s) => s.takt)), vollstaendig: true, richtigeToene: richtig, alleToene: alle }
+  return { fehler, gespielteTakte: new Set(plan.schritte.map((s) => s.takt)), vollstaendig: true, richtigeToene: richtig, alleToene: alle, treffer }
 }
 
 /** Schläge pro Minute aus Millisekunden je Teil */

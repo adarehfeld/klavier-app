@@ -3,6 +3,7 @@ import { beiAenderung, ordne, stuecke, type Stueck } from '../stuecke'
 import { umwandlungsstand } from './anlegen'
 import { bearbeiter } from './bearbeiter'
 import { neuesStueck } from './anlegen'
+import { kalibrieren } from './kalibrieren'
 import { notenblatt } from './notenblatt'
 import { sichern } from './sichern'
 import { start } from './start'
@@ -61,7 +62,7 @@ export function bibliothek(rahmen: HTMLElement): () => void {
   rahmen.append(
     el('header', {}, el('h1', { textContent: 'Stücke' }), knopf('Neues Stück', () => zeige(neuesStueck), 'haupt')),
     el('main', {}, liste, leer),
-    el('footer', {}, knopf('Zurück', () => zeige(start)), knopf('Sichern', () => zeige(sichern(bibliothek)))),
+    el('footer', {}, knopf('Zurück', () => zeige(start)), knopf('Anschlag einstellen', () => zeige(kalibrieren(bibliothek, 'Zurück', bibliothek))), knopf('Sichern', () => zeige(sichern(bibliothek)))),
   )
   male()
   return beiAenderung(male)

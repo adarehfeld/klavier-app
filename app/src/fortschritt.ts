@@ -8,7 +8,8 @@ import { planeTag, type Lage, type StueckLage, type Tag } from './kern/tagesplan
 import { aendereAlles, lies } from './speicher'
 import { aendere, aktuelles, liesNoten, stueck, stuecke, tempoVon, type Stueck } from './stuecke'
 
-export interface Allgemein { aufwaermen: { datum: string; runde: number }; lesen: Leseschwaechen; leseNr: number }
+/** `warmNr` zählt die Durchgänge beim Aufwärmen, `leseNr` die beim Notenlesen */
+export interface Allgemein { warmNr: number; lesen: Leseschwaechen; leseNr: number }
 export const heute = (): string => new Date().toLocaleDateString('sv')
 
 const xmls = new Map<string, { roh: string; xml: Document }>()
@@ -32,6 +33,8 @@ async function lernstand(s: Stueck, tag: string): Promise<Lernstand> {
   const l = neuerTag(alt ? passeAn(alt, einteilung) : beginneStueck(einteilung), tag)
   return s.stand === 'fertig' ? { ...l, phase: 'fertig', repertoire: l.repertoire ?? REPERTOIRE_HEUTE(tag) } : l
 }
+
+export const ladeLern = (s: Stueck): Promise<Lernstand> => lernstand(s, heute())
 
 /** Kurzer Fingerabdruck, damit fertige Stücke nicht jedes Mal neu durchgerechnet werden */
 function pruefzahl(text: string): number {
@@ -71,10 +74,7 @@ export async function ladeTag(l: Lage): Promise<Tag> {
   const passt = !!l.aktuell === alt.plan.some((p) => p.teil === 'neues')
   return passt ? alt : { ...planeTag(l), geuebt: alt.geuebt, voll: alt.voll, gespielt: alt.gespielt }
 }
-export async function ladeAllgemein(tag: string): Promise<Allgemein> {
-  const alt = (await lies<Allgemein>('allgemein')) ?? { aufwaermen: { datum: tag, runde: 0 }, lesen: {}, leseNr: 0 }
-  return alt.aufwaermen.datum === tag ? alt : { ...alt, aufwaermen: { datum: tag, runde: alt.aufwaermen.runde + 1 } }
-}
+export const ladeAllgemein = async (): Promise<Allgemein> => ({ warmNr: 0, lesen: {}, leseNr: 0, ...await lies<Partial<Allgemein>>('allgemein') })
 
 export async function sichere(daten: { tag?: Tag; allgemein?: Allgemein; stueck?: string; lern?: Lernstand }): Promise<void> {
   const werte: Record<string, unknown> = {}

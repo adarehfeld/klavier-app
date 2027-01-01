@@ -48,3 +48,22 @@ export function melodieAus(xml: Document): Melodie {
   }
   return alle > 0 && gleich / alle > 0.8 ? 'beide' : 'rechts'
 }
+
+/**
+ * Vorschlag für einen einzelnen Takt. Nur wenn es eindeutig ist, weicht er vom Stück ab:
+ * Beide Hände spielen dieselben Töne, oder nur die andere Hand bewegt sich, einstimmig und in kleinen Schritten.
+ */
+export function melodieAusTakt(takt: Element, grund: 'rechts' | 'links'): Melodie {
+  const haende: Record<'rechts' | 'links', { start: number; dauer: number; h: number[] }[]> = { rechts: [], links: [] }
+  for (const s of zerlege(takt).stimmen) for (const e of s.ereignisse) {
+    if (e.dauer && !istPause(e.noten[0]!)) haende[system(e.noten[0]!) === '2' ? 'links' : 'rechts'].push({ start: e.start, dauer: e.dauer, h: e.noten.map(hoehe) })
+  }
+  const { rechts, links } = haende
+  const form = (w: typeof rechts) => [...w].sort((a, b) => a.start - b.start).map((e) => `${e.start}:${e.h.map((h) => h % 12).sort()}`).join()
+  if (rechts.length >= 2 && form(rechts) === form(links)) return 'beide'
+  const [eigen, fremd] = grund === 'rechts' ? [rechts, links] : [links, rechts]
+  const linie = [...fremd].sort((a, b) => a.start - b.start)
+  const schrittweise = linie.slice(1).filter((e, i) => Math.abs(e.h[0]! - linie[i]!.h[0]!) <= 2).length
+  if (eigen.length <= 1 && linie.length >= 4 && linie.every((e) => e.h.length === 1) && schrittweise >= 0.7 * (linie.length - 1)) return grund === 'rechts' ? 'links' : 'rechts'
+  return grund
+}

@@ -5,7 +5,7 @@
  * Der billigste Weg erklärt am besten, was ich gespielt habe. Am Ende ergibt er rückwärts gelesen die Bewertung.
  */
 
-import { alsTempo, merke, type Ergebnis, type Gespielt, type TaktFehler } from './bewerten'
+import { alsTempo, merke, type Ergebnis, type Gespielt, type TaktFehler, type Treffer } from './bewerten'
 import type { Schritt, Spielplan } from './spielplan'
 import { WERTE_HOEREN as W } from './werte'
 
@@ -150,7 +150,7 @@ export class Folger {
   werteAus(): Ergebnis {
     const { schritte } = this.plan
     const fehler = new Map<number, TaktFehler>()
-    const leer: Ergebnis = { fehler, gespielteTakte: new Set(), vollstaendig: false, richtigeToene: 0, alleToene: 0 }
+    const leer: Ergebnis = { fehler, gespielteTakte: new Set(), vollstaendig: false, richtigeToene: 0, alleToene: 0, treffer: [] }
     if (!this.gespielt.length || !schritte.length) return leer
 
     // Den billigsten Weg rückwärts lesen
@@ -168,6 +168,9 @@ export class Folger {
     // In Läufe teilen: Jeder Rücksprung oder weite Sprung beginnt einen neuen
     interface Lauf { benutzt: Map<number, number>; zeiten: Map<number, number>; von: number; bis: number }
     const laeufe: Lauf[] = []
+    const treffer = new Map<string, Treffer>()
+    // Wiederhole ich etwas, zählt das letzte Mal
+    const getroffen = (schritt: number, ton: number, g: Gespielt) => treffer.set(`${schritt}:${ton}`, { schritt, ton, g })
     let lauf: Lauf | undefined
     pfad.forEach(({ schritt, weg, g }, i) => {
       const vorher = i ? pfad[i - 1]!.schritt : -1
@@ -187,6 +190,8 @@ export class Folger {
       lauf.bis = schritt
       if (!lauf.zeiten.has(schritt)) lauf.zeiten.set(schritt, g.zeit)
       if (!lauf.benutzt.has(schritt)) lauf.benutzt.set(schritt, 0)
+      if (weg.art === Art.Richtig) getroffen(schritt, weg.ton, g)
+      if (weg.art === Art.Nachzuegler) getroffen(schritt - 1, weg.ton, g)
       if (weg.art === Art.Richtig) lauf.benutzt.set(schritt, lauf.benutzt.get(schritt)! | (1 << weg.ton))
       if (weg.art === Art.Nachzuegler) lauf.benutzt.set(schritt - 1, (lauf.benutzt.get(schritt - 1) ?? 0) | (1 << weg.ton))
       if (weg.art === Art.Zusatz) {
@@ -225,7 +230,7 @@ export class Folger {
     const mitte = median(alleMs)
     const letzterSchritt = schritte[letzte]!
     return {
-      fehler, gespielteTakte, richtigeToene: richtig, alleToene: alle,
+      fehler, gespielteTakte, richtigeToene: richtig, alleToene: alle, treffer: [...treffer.values()],
       vollstaendig: letzterSchritt.takt === schritte.at(-1)!.takt && this.plan.folge.every((t) => gespielteTakte.has(t)),
       tempo: mitte ? alsTempo(this.plan, mitte) : undefined,
     }

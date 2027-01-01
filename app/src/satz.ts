@@ -1,6 +1,7 @@
 /** Notensatz mit Verovio. Jede Notenzeile wird ein eigenes Bild, damit die App sie frei anordnen kann. */
 
 import type { VerovioToolkit } from 'verovio/esm'
+import type { Linienpunkt } from './kern/ausdruck'
 import { ausschnitt } from './kern/ausschnitt'
 import { neu, schreibXml, takteVon, teileVon } from './kern/partitur'
 
@@ -20,7 +21,7 @@ const RAND = 300 // Platz links für die Klammer, in Verovio-Einheiten
 const MM = 810 / 155 // Das iPad zeigt 810 Punkte auf 155 mm
 
 export interface TaktLage { id: string; links: number; rechts: number; oben: number; unten: number }
-export interface Zeile { bild: SVGSVGElement; hoehe: number; takte: TaktLage[] }
+export interface Zeile { bild: SVGSVGElement; hoehe: number; takte: TaktLage[]; /** Maße vor dem Einzeichnen der Lautstärkelinie */ ohneLinie?: { viewBox: string; hoehe: number } }
 export interface SatzWunsch {
   breite: number
   /** Abstand der Notenlinien in mm auf dem iPad. Im Druck sind es rund 1,75. */
@@ -211,6 +212,51 @@ export function loescheFehler(zeilen: Zeile[]): void {
   for (const z of zeilen) {
     for (const e of z.bild.querySelectorAll('.fehlertakt, .fehlerstrich')) e.remove()
     for (const e of z.bild.querySelectorAll('.fehler')) e.classList.remove('fehler')
+  }
+}
+
+/** Platz unter jeder Notenzeile für die Lautstärkelinie, in Punkten */
+const LINIENHOEHE = 38
+
+/** Nach dem Spielen: unter jeder Notenzeile eine feine Linie, wie kräftig ich war. Rechts schwarz, links grau. */
+export function zeigeLautstaerke(zeilen: Zeile[], punkte: Linienpunkt[]): void {
+  loescheLautstaerke(zeilen)
+  if (!punkte.length) return
+  const alle = punkte.map((p) => p.staerke)
+  // Ein fester Mindestumfang, damit gleichmäßiges Spiel auch gleichmäßig aussieht
+  const [tief, hoch] = [Math.min(...alle), Math.max(...alle)]
+  const mehr = Math.max(0, 40 - (hoch - tief)) / 2
+  for (const z of zeilen) {
+    const [x, y, b, h] = z.bild.getAttribute('viewBox')!.split(' ').map(Number) as [number, number, number, number]
+    const einheit = h / z.hoehe
+    const unten = y + h + (LINIENHOEHE - 4) * einheit
+    const umfang = (LINIENHOEHE - 10) * einheit
+    z.ohneLinie = { viewBox: `${x} ${y} ${b} ${h}`, hoehe: z.hoehe }
+    z.hoehe += LINIENHOEHE
+    z.bild.setAttribute('viewBox', `${x} ${y} ${b} ${h + LINIENHOEHE * einheit}`)
+    for (const hand of ['links', 'rechts'] as const) {
+      const orte = punkte.filter((p) => p.hand === hand).flatMap((p) => {
+        const k = z.bild.querySelector<SVGGElement>(`[id="${p.id}"] .notehead`)?.getBBox()
+        return k ? [{ x: k.x + k.width / 2, y: unten - ((p.staerke - tief + mehr) / (hoch - tief + 2 * mehr)) * umfang }] : []
+      }).sort((a, b) => a.x - b.x)
+      if (!orte.length) continue
+      const l = document.createElementNS(SVG, 'polyline')
+      // Ein einzelner Ton wird ein kurzer Strich
+      if (orte.length === 1) orte.push({ x: orte[0]!.x + 200, y: orte[0]!.y })
+      l.setAttribute('points', orte.map((o) => `${o.x.toFixed(0)},${o.y.toFixed(0)}`).join(' '))
+      l.setAttribute('class', `lautstaerke ${hand}`)
+      l.setAttribute('stroke-width', String(1.5 * einheit))
+      z.bild.append(l)
+    }
+  }
+}
+export function loescheLautstaerke(zeilen: Zeile[]): void {
+  for (const z of zeilen) {
+    for (const l of z.bild.querySelectorAll('.lautstaerke')) l.remove()
+    if (!z.ohneLinie) continue
+    z.bild.setAttribute('viewBox', z.ohneLinie.viewBox)
+    z.hoehe = z.ohneLinie.hoehe
+    delete z.ohneLinie
   }
 }
 

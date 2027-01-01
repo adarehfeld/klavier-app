@@ -60,3 +60,49 @@ export const WERTE_TAG = {
   /** Millisekunden, die Fehler nach dem Tempotraining zu sehen sind */
   fehlerZeigen: 3500,
 }
+
+/** Ausdruck. Anschlagstärken gehen bei MIDI von 1 bis 127, Zeiten in Millisekunden. */
+export const WERTE_AUSDRUCK = {
+  /** Melodie pro Takt im Mittel mindestens so viel lauter */
+  balance: 10,
+  /** Kein Ton weiter neben dem Mittel seiner Nachbarn, ab so vielen gleichen kurzen Tönen hintereinander */
+  gleichmaessig: 20,
+  laufAb: 4,
+  /** So viel leiser als der Höhepunkt ist der letzte Ton der Phrase */
+  phrase: 5,
+  /** Lücke zwischen gebundenen Tönen. Einzelne Ausrutscher bis zu diesem Anteil stören nicht. */
+  legatoLuecke: 50,
+  legatoAnteil: 0.25,
+  /** Gehaltene Zeit eines Staccato-Tons als Anteil der notierten Dauer */
+  staccato: 0.5,
+  /** Forte über Piano, aber nie mehr als dieser Anteil meines eigenen Bereichs */
+  lautUeberLeise: 20,
+  anteilMeinesBereichs: 0.6,
+  /** Letztes gegen erstes Viertel der Stelle */
+  crescendo: 10,
+  pedal: 350,
+  /** So viel von einer Stelle muss richtig gespielt sein, damit sie zählt */
+  genugGehoert: 0.7,
+  /** Übungsstellen sind höchstens so lang */
+  hoechstensTakte: 4,
+  /** So oft hintereinander gut, dann sitzt die Stelle */
+  serie: 2,
+  /** Nach so vielen Versuchen ohne Erfolg spielt die App die Stelle noch einmal vor, nach so vielen lässt sie es für heute */
+  wiederVorspielen: 3,
+  versuche: 8,
+  /** Stille am Ende einer Übungsstelle, und so lange bleibt das Ergebnis stehen */
+  stille: 1300,
+  zeigen: 4500,
+  zeigenGut: 1800,
+}
+/** Wie kräftig die App selbst spielt. Eher leise, damit es im Kopfhörer angenehm bleibt. */
+export const WERTE_VORSPIEL = {
+  ohneAngabe: 30,
+  stufen: [22, 25, 29, 33, 39, 52, 60, 68], // ppp bis fff
+  melodie: 6, begleitung: -10,
+  /** Zusatz am Höhepunkt und am letzten Ton eines Bogens */
+  hoehepunkt: 3, phrasenende: -5,
+  crescendo: 14,
+}
+/** Kalibrieren: so viele Töne je Lautstärke, und so weit müssen leise, mittel und laut mindestens auseinanderliegen */
+export const WERTE_KALIBRIEREN = { toene: 5, abstand: 6 }

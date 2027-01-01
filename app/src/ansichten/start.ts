@@ -1,17 +1,18 @@
 import { heute, ladeLage, ladeTag, notenVon } from '../fortschritt'
 import { aktuellerAbschnitt, istLetzterAbschnitt, naechsterSchritt } from '../kern/lernen'
 import { takteVon } from '../kern/partitur'
-import { tonartName, tonartVon } from '../kern/setzer'
 import { zeitText, type Lage, type Planteil, type Tag } from '../kern/tagesplan'
 import { WERTE_TAG } from '../kern/werte'
 import { weckeKlang } from '../klang'
+import { pianoDa, verbindePiano } from '../klavier'
 import { el, fehlertext, knopf, zeige } from '../oberflaeche'
 import { sicherungFaellig } from '../sicherung'
 import { aktuelles, stueck, stuecke } from '../stuecke'
 import { neuesStueck } from './anlegen'
 import { bibliothek } from './bibliothek'
+import { kalibrieren, ladeBereiche } from './kalibrieren'
 import { sichern } from './sichern'
-import { leitstueck, leitteil, ueben } from './ueben'
+import { leitstueck, ueben } from './ueben'
 import { wo } from './worte'
 
 const ZIEL = 50
@@ -19,7 +20,7 @@ const ZIEL = 50
 async function beschrifte(l: Lage, tag: Tag, p: Planteil): Promise<string> {
   switch (p.teil) {
     case 'lesen': return 'Noten lesen'
-    case 'aufwaermen': { const s = leitstueck(l)!; return `Aufwärmen in ${tonartName(tonartVon(await notenVon(s.id), leitteil(s)))}` }
+    case 'aufwaermen': return 'Aufwärmen'
     case 'repertoire': return `Repertoire: ${tag.repertoire.flatMap((id) => stueck(id)?.titel ?? []).slice(0, 2).join(', ')}`
     case 'amStueck': return 'Alles am Stück'
     case 'neues': {
@@ -48,6 +49,13 @@ async function inhalt(l: Lage, tag: Tag): Promise<HTMLElement> {
   return el('div', { className: 'inhalt' }, el('h2', { textContent: kopf }), liste)
 }
 
+/** Ist das Piano zum ersten Mal da, stellt sich die App erst auf meinen Anschlag ein. */
+async function beginne(): Promise<void> {
+  const kennt = await ladeBereiche()
+  if (!kennt) await verbindePiano()
+  return zeige(kennt || !pianoDa() ? ueben : kalibrieren(ueben, 'Später', ueben))
+}
+
 export async function start(rahmen: HTMLElement): Promise<void | (() => void)> {
   rahmen.classList.add('start')
   let fehler = ''
@@ -68,7 +76,7 @@ export async function start(rahmen: HTMLElement): Promise<void | (() => void)> {
   if (fehler) mitte.append(el('p', { textContent: fehler }))
   else if (lage && tag && leitstueck(lage)) {
     rahmen.append(titel, await inhalt(lage, tag))
-    mitte.append(knopf(tag.geuebt >= 1 ? 'Weiter' : 'Anfangen', () => { weckeKlang(); return zeige(ueben) }, 'haupt gross'))
+    mitte.append(knopf(tag.geuebt >= 1 ? 'Weiter' : 'Anfangen', () => { weckeKlang(); return beginne() }, 'haupt gross'))
     // Es soll immer etwas zum Weiterlernen da sein
     const weitere = stuecke().some((x) => x.id !== s?.id && !x.anlage && x.stand !== 'fertig')
     if (!weitere && (!lage.aktuell || istLetzterAbschnitt(lage.aktuell.lern))) mitte.append(naechstes())

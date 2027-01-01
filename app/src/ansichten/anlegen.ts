@@ -108,6 +108,8 @@ export async function neuesStueck(rahmen: HTMLElement): Promise<() => void> {
       void zeige(umwandlungsstand(s.id))
     } catch (f) { inhalt.replaceChildren(waehler()); meldung.textContent = fehlertext(f) }
   }
+  // Den Dienst schon jetzt wecken, dann ist er bei der ersten Seite wach
+  void lies<Zugang>('zugang').then((z) => z && bereit(z)).catch(() => {})
   const waehler = () => el('div', {}, el('p', { textContent: 'Henle-PDF oder MusicXML' }), dateiKnopf('Datei wählen', nimm, 'haupt', NOTENDATEIEN, leer))
   inhalt.append(waehler())
   rahmen.append(el('h1', { textContent: 'Neues Stück' }), inhalt, meldung, el('footer', {}, knopf('Zurück', () => zeige(bibliothek))))
@@ -131,7 +133,7 @@ export const umwandlungsstand = (id: string) => (rahmen: HTMLElement): (() => vo
     const bereitZumVergleich = a.schritt === 'vergleichen'
     weiter.disabled = !bereitZumVergleich
     nochmal.hidden = !fehler
-    satz.textContent = bereitZumVergleich ? (a.seiten.length ? 'Die Noten sind da.' : '') : fehler ? `Seite ${fehler.nr}: ${fehler.fehler}` : `Wandle Seite ${Math.min(a.seiten.length, a.seiten.filter((p) => p.fertig).length + 1)} von ${a.seiten.length} um, etwa 40 Sekunden je Seite`
+    satz.textContent = bereitZumVergleich ? (a.seiten.length ? 'Die Noten sind da.' : '') : fehler ? `Seite ${fehler.nr}: ${fehler.fehler}` : `Wandle Seite ${Math.min(a.seiten.length, a.seiten.filter((p) => p.fertig).length + 1)} von ${a.seiten.length} um, etwa 25 Sekunden je Seite`
     satz.hidden = !satz.textContent
   }
   const s = stueck(id)

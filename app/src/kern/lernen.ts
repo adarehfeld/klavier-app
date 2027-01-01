@@ -2,7 +2,8 @@
 
 import type { Einteilung } from './einteilen'
 import type { Hand } from './spielplan'
-import { WERTE_TAG, WERTE_UEBEN as W } from './werte'
+import type { Merkmal } from './ausdruck'
+import { WERTE_AUSDRUCK as A, WERTE_TAG, WERTE_UEBEN as W } from './werte'
 
 export type Lernschritt = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'verbinden' | 'fertig'
 export interface Abschnitt {
@@ -21,6 +22,19 @@ export interface Abschnitt {
 }
 export interface Fehlertakt { takt: string; seit: string; schwere: number }
 export interface Repertoire { abstand: number; faellig: string; zuletzt: string; /** Nächste Stelle bei langen Stücken */ stelle: number }
+/** Was am Ausdruck auffiel, mit Kennungen der Takte */
+export interface Auffaelligkeit { merkmal: Merkmal; zeige: [string, string]; uebe: [string, string]; tipp: string; schwere: number }
+/** Die Stelle, an der gerade ein einziges Merkmal geübt wird */
+export interface Ausdrucksstelle extends Auffaelligkeit { serie: number; versuche: number; vorgespielt: boolean; /** Der Tag, an dem sie drankam */ tag: string }
+export interface Ausdrucksstand {
+  stelle?: Ausdrucksstelle
+  /** Merkmale, die heute nicht klappen wollten. Morgen kommen sie wieder. */
+  aufgegeben: { tag: string; merkmale: Merkmal[] }
+  /** Stücke des Werks, die bestanden sind */
+  bestanden: string[]
+  /** Je Stück des Werks: was beim letzten Durchspielen noch nicht gut war */
+  offen: Record<string, Merkmal[]>
+}
 export interface Lernstand {
   phase: 'toene' | 'ausdruck' | 'fertig'
   abschnitte: Abschnitt[]
@@ -39,15 +53,17 @@ export interface Lernstand {
   tageGanz: string[]
   tageAusdruck: string[]
   repertoire?: Repertoire
+  ausdruck?: Ausdrucksstand
 }
 
 export type Zweck =
   | { was: 'schritt' | 'verbinden'; abschnitt: string }
   | { was: 'stelle' | 'fehlertakt' | 'uebergang'; takt: string }
   | { was: 'ganz' | 'ausdruck'; teil: string }
+  | { was: 'ausdrucksstelle'; merkmal: Merkmal }
   | { was: 'amStueck' | 'repertoire' }
 export interface StueckAufgabe {
-  art: 'anhoeren' | 'warten' | 'mitspielen' | 'tempo' | 'durchspielen'
+  art: 'anhoeren' | 'warten' | 'mitspielen' | 'tempo' | 'ausdruck' | 'durchspielen'
   stueck: string
   takte: [von: string, bis: string]
   /** Die Hand, die ich spiele. Ohne Angabe beide. */
@@ -69,6 +85,8 @@ export interface Uebungsergebnis {
   alleToene?: number
   /** Gespieltes Tempo geteilt durch das Zieltempo */
   tempo?: number
+  /** Was am Ausdruck auffiel, das Wichtigste zuerst */
+  ausdruck?: Auffaelligkeit[]
 }
 
 const neuerAbschnitt = (e: Einteilung): Abschnitt => ({ ...e, schritt: 'A', serie: 0, versuche: 0, stufe: 0, nachE: false })
@@ -107,6 +125,7 @@ export function passeAn(alt: Lernstand, einteilung: Einteilung[]): Lernstand {
   l.fehlertakte = l.fehlertakte.filter((f) => da.has(f.takt))
   if (l.stelle && !da.has(l.stelle.takt)) delete l.stelle
   l.uebergaenge = l.uebergaenge.filter((t) => da.has(t))
+  if (l.ausdruck?.stelle && ![...l.ausdruck.stelle.uebe, ...l.ausdruck.stelle.zeige].every((t) => da.has(t))) delete l.ausdruck.stelle
   l.haken = Object.fromEntries(Object.entries(l.haken).filter(([t]) => da.has(t)))
   l.teile = Object.fromEntries([...new Set(takte.map((t) => t.teil))].map((t) => [t, l.teile[t] ?? { stufe: W.tempo.G, perfekt: [], zuletzt: 0 }]))
   return l
@@ -162,19 +181,27 @@ export function naechsterSchritt(l: Lernstand, stueck: string, heute: string): S
       default: return undefined
     }
   }
+  if (l.phase === 'ausdruck') { const x = ausdrucksAufgabe(l, stueck); if (x) return x }
   // Ganzes Stück
   if (l.phase === 'toene') {
     const naht = l.abschnitte.find((x) => vorigerAbschnitt(l, x) && !l.uebergaenge.includes(x.takte[0]!))
     if (naht) return { art: 'warten', stueck, takte: [vorigerAbschnitt(l, naht)!.takte.at(-1)!, naht.takte[0]!], zweck: { was: 'uebergang', takt: naht.takte[0]! } }
   }
-  const teile = Object.entries(l.teile).sort(([, x], [, y]) => rang(l, x, heute) - rang(l, y, heute) || x.zuletzt - y.zuletzt)
+  const teile = Object.entries(l.teile).sort(([xt, x], [yt, y]) => bestanden(l, xt) - bestanden(l, yt) || rang(l, x, heute) - rang(l, y, heute) || x.zuletzt - y.zuletzt)
   const [teil, t] = teile[0] ?? []
   if (teil === undefined || !t) return undefined
   const hier = l.abschnitte.filter((x) => x.teil === teil)
   return { art: 'durchspielen', stueck, takte: [hier[0]!.takte[0]!, hier.at(-1)!.takte.at(-1)!], anteil: l.phase === 'ausdruck' ? 1 : t.stufe, zweck: { was: l.phase === 'ausdruck' ? 'ausdruck' : 'ganz', teil } }
 }
+/** Nur diese Stelle, bis das eine Merkmal gut ist. Vorher spielt die App sie so vor, wie sie klingen soll. */
+export function ausdrucksAufgabe(l: Lernstand, stueck: string): StueckAufgabe | undefined {
+  const s = l.ausdruck?.stelle
+  return s && { art: s.vorgespielt ? 'ausdruck' : 'anhoeren', stueck, takte: s.uebe, anteil: 1, zweck: { was: 'ausdrucksstelle', merkmal: s.merkmal } }
+}
 /** Zuerst Stücke, die noch nicht sitzen und heute noch nicht perfekt waren */
 const rang = (l: Lernstand, t: { perfekt: string[] }, heute: string) => (l.phase === 'ausdruck' ? 0 : t.perfekt.length >= W.perfektTage ? 2 : t.perfekt.includes(heute) ? 1 : 0)
+
+const bestanden = (l: Lernstand, teil: string) => Number(l.phase === 'ausdruck' && !!l.ausdruck?.bestanden.includes(teil))
 
 /** Alles, was ich schon kann, in möglichst langen Stücken. Erst ab zwei Abschnitten. */
 export function amStueck(l: Lernstand, stueck: string, runde: number): StueckAufgabe | undefined {
@@ -216,6 +243,17 @@ export function verbuche(alt: Lernstand, aufgabe: StueckAufgabe, e: Uebungsergeb
     if (z.was === 'stelle') delete l.stelle
     if (z.was === 'fehlertakt') l.fehlertakte = l.fehlertakte.filter((f) => f.takt !== z.takt)
     if (z.was === 'uebergang') l.uebergaenge.push(z.takt)
+    return l
+  }
+  if (z.was === 'ausdrucksstelle') {
+    const s = l.ausdruck?.stelle
+    if (!s) return l
+    if (aufgabe.art === 'anhoeren') { s.vorgespielt = true; return l }
+    s.versuche++
+    s.serie = e.richtig ? s.serie + 1 : 0
+    if (s.serie >= A.serie) delete l.ausdruck!.stelle
+    else if (s.versuche >= A.versuche && !s.serie) { gibAuf(l.ausdruck!, s.merkmal, heute); delete l.ausdruck!.stelle }
+    else if (!e.richtig && s.versuche % A.wiederVorspielen === 0) s.vorgespielt = false
     return l
   }
   if (z.was !== 'schritt' && z.was !== 'verbinden') return l
@@ -263,6 +301,30 @@ export function verbuche(alt: Lernstand, aufgabe: StueckAufgabe, e: Uebungsergeb
   return l
 }
 
+function gibAuf(a: Ausdrucksstand, merkmal: Merkmal, heute: string): void {
+  a.aufgegeben = { tag: heute, merkmale: [...(a.aufgegeben.tag === heute ? a.aufgegeben.merkmale : []), merkmal] }
+}
+/** Nach dem Durchspielen: Immer nur ein Merkmal, das auffälligste zuerst. */
+function verbucheAusdruck(l: Lernstand, z: Zweck, e: Uebungsergebnis, heute: string): void {
+  if (!e.ausdruck || (z.was !== 'ausdruck' && z.was !== 'repertoire')) return
+  const a = (l.ausdruck ??= { aufgegeben: { tag: heute, merkmale: [] }, bestanden: [], offen: {} })
+  delete a.stelle
+  const auffaellig = [...new Set(e.ausdruck.map((x) => x.merkmal))]
+  let moeglich = e.ausdruck
+  if (z.was === 'ausdruck') {
+    a.offen[z.teil] = auffaellig
+    if (e.vollstaendig && !e.fehler.length && !auffaellig.length && !a.bestanden.includes(z.teil)) a.bestanden.push(z.teil)
+  } else {
+    // Im Repertoire kommt nur wieder dran, was damals offen blieb
+    const offen = new Set(Object.values(a.offen).flat())
+    moeglich = moeglich.filter((x) => offen.has(x.merkmal))
+    if (e.vollstaendig) for (const [teil, m] of Object.entries(a.offen)) a.offen[teil] = m.filter((x) => auffaellig.includes(x))
+  }
+  const heuteNicht = a.aufgegeben.tag === heute ? a.aufgegeben.merkmale : []
+  const schlimmste = moeglich.filter((x) => !heuteNicht.includes(x.merkmal)).sort((x, y) => y.schwere - x.schwere)[0]
+  if (schlimmste) a.stelle = { ...schlimmste, serie: 0, versuche: 0, vorgespielt: false, tag: heute }
+}
+
 function merkeHaken(l: Lernstand, e: Uebungsergebnis, heute: string): void {
   if (l.hakenTag !== heute) {
     l.haken = Object.fromEntries(Object.entries(l.haken).map(([t, n]) => [t, n / 2] as const).filter(([, n]) => n > 0.2))
@@ -299,6 +361,8 @@ export function verbucheDurchspielen(alt: Lernstand, aufgabe: Pick<StueckAufgabe
     if (!tage.includes(heute)) tage.push(heute)
     if (z.was === 'ganz' && Object.values(l.teile).every((x) => x.perfekt.length >= W.perfektTage)) l.phase = 'ausdruck'
   }
+  if (z) verbucheAusdruck(l, z, e, heute)
+  if (l.phase === 'ausdruck' && z?.was === 'ausdruck' && Object.keys(l.teile).every((t) => l.ausdruck?.bestanden.includes(t))) return schliesseAb(l, heute)
   return l
 }
 
@@ -306,11 +370,22 @@ export function verbucheDurchspielen(alt: Lernstand, aufgabe: Pick<StueckAufgabe
 export const sofortUeben = (l: Lernstand, e: Uebungsergebnis): string[] =>
   l.fehlertakte.filter((f) => e.fehler.some((x) => x.takt === f.takt)).sort((a, b) => b.schwere - a.schwere).slice(0, W.sofort).map((f) => f.takt)
 
+/** Das Stück ist fertig und kommt nach drei Tagen wieder. Was am Ausdruck offen ist, bleibt vermerkt. */
+function schliesseAb(l: Lernstand, heute: string): Lernstand {
+  const abstand = WERTE_TAG.abstaende[0]!
+  const ausdruck = l.ausdruck && { ...l.ausdruck }
+  delete ausdruck?.stelle
+  return { ...l, phase: 'fertig', ausdruck, repertoire: { abstand, faellig: plusTage(heute, abstand), zuletzt: heute, stelle: 0 } }
+}
+
 /** Beginnt ein neuer Übetag, kann eine Phase zu Ende sein, auch wenn etwas nicht klappt. */
 export function neuerTag(l: Lernstand, heute: string): Lernstand {
   const vorbei = (tage: string[]) => tage.filter((t) => t < heute).length
   if (l.phase === 'toene' && vorbei(l.tageGanz) >= W.hoechstensTageGanz) return { ...l, phase: 'ausdruck' }
-  if (l.phase === 'ausdruck' && vorbei(l.tageAusdruck) >= W.hoechstensTageAusdruck) return { ...l, phase: 'fertig', repertoire: { abstand: WERTE_TAG.abstaende[0]!, faellig: plusTage(heute, WERTE_TAG.abstaende[0]!), zuletzt: heute, stelle: 0 } }
+  if (l.phase === 'ausdruck' && vorbei(l.tageAusdruck) >= W.hoechstensTageAusdruck) return schliesseAb(l, heute)
+  // Was gestern beim Ausdruck offen blieb, wird heute zuerst wieder vorgespielt
+  const a = l.ausdruck
+  if (a?.stelle && a.stelle.tag !== heute) return { ...l, ausdruck: { ...a, stelle: { ...a.stelle, tag: heute, serie: 0, versuche: 0, vorgespielt: false } } }
   return l
 }
 

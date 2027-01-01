@@ -1,5 +1,6 @@
 /** Vergleichen mit dem Henle-Bild und Ändern von Hand. Beides ist dieselbe Ansicht, einmal zeilenweise und einmal ganz. */
 
+import { melodieJeTakt } from '../kern/ausdruck'
 import * as B from '../kern/bearbeiten'
 import { istPause, liesXml, nachKennung, schreibXml, takteVon, taktVon, teileVon } from '../kern/partitur'
 import { pruefe } from '../kern/pruefen'
@@ -224,7 +225,10 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
         reihe(sp('Bogen', 'bogen'), k('Staccato', (w) => B.staccato(xml, w), hat('staccato')), k('Fermate', (w) => B.fermate(xml, w), hat('fermata')), sp('Pedal', 'pedal'), sp('Crescendo', 'crescendo'), sp('Decresc.', 'diminuendo')),
         reihe(...['pp', 'p', 'mp', 'mf', 'f', 'ff'].map((d) => { const b = k(d, (w) => B.lautstaerke(xml, w, d)); b.classList.add('dynamik'); return b }), k('Klammer 1', (w) => B.klammer(xml, w, '1'), kl('1')), k('Klammer 2', (w) => B.klammer(xml, w, '2'), kl('2'))),
         reihe(k('Wiederholung ab hier', (w) => B.wiederholung(xml, w, 'forward'), wdh('forward')), k('bis hier', (w) => B.wiederholung(xml, w, 'backward'), wdh('backward')), k('Takt dahinter', (w) => B.taktEinfuegen(xml, w)), k('Takt löschen', (w) => { B.taktLoeschen(xml, w); return '' })),
-        reihe(k('Neues Stück ab diesem Takt', (w) => B.stueckAnfang(xml, w), !!takt?.hasAttribute('teil'))),
+        reihe(
+          k('Neues Stück ab hier', (w) => B.stueckAnfang(xml, w), !!takt?.hasAttribute('teil')),
+          ...([['Melodie rechts', 'rechts'], ['links', 'links'], ['beide', 'beide']] as const).map(([t, m]) => k(t, (w) => B.setzeMelodie(xml, w, m), !!takt && melodieJeTakt(xml, stueck(id)!.melodie)[takteVon(xml).indexOf(takt)] === m)),
+        ),
       )
     }
     if (vergleich) {

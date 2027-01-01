@@ -1,7 +1,7 @@
 /** Simuliertes Piano: spielt einen Spielplan wie ein Mensch, auf Wunsch mit Fehlern. */
 import type { Gespielt } from '../src/kern/bewerten'
 import { alsMs } from '../src/kern/bewerten'
-import type { Spielplan } from '../src/kern/spielplan'
+import type { SollTon, Spielplan } from '../src/kern/spielplan'
 
 export type Fehler =
   | { art: 'falsch'; schritt: number; ton?: number; um?: number }
@@ -18,7 +18,7 @@ export function zufall(start: number): () => number {
   return () => { x = (x * 1664525 + 1013904223) >>> 0; return x / 2 ** 32 }
 }
 
-export function spiele(plan: Spielplan, { tempo = 80, fehler = [], wackeln = 25, start = 1, beginn = 1000, von = 0, bis = plan.schritte.length - 1 }: { tempo?: number; fehler?: Fehler[]; wackeln?: number; start?: number; beginn?: number; von?: number; bis?: number } = {}): Gespielt[] {
+export function spiele(plan: Spielplan, { tempo = 80, fehler = [], wackeln = 25, start = 1, beginn = 1000, von = 0, bis = plan.schritte.length - 1, staerke, laenge }: { /** Anschlag je Ton, sonst 60 */ staerke?: (t: SollTon, schritt: number) => number; /** Gehaltener Anteil je Ton, sonst 0,95 */ laenge?: (t: SollTon, schritt: number) => number;  tempo?: number; fehler?: Fehler[]; wackeln?: number; start?: number; beginn?: number; von?: number; bis?: number } = {}): Gespielt[] {
   const r = zufall(start)
   const ms = alsMs(plan, tempo)
   const aus: Gespielt[] = []
@@ -48,7 +48,7 @@ export function spiele(plan: Spielplan, { tempo = 80, fehler = [], wackeln = 25,
         if (f.art === 'spaet') zeit += f.ms
         if (f.art === 'versetzt') zeit += n * f.ms
       }
-      aus.push({ hoehe, zeit, staerke: 60 })
+      aus.push({ hoehe, zeit, staerke: Math.round(staerke?.(t, i) ?? 60), ende: zeit + t.dauer * ms * (laenge?.(t, i) ?? 0.95) })
     })
     for (const f of hier) if (f.art === 'zusatz') aus.push({ hoehe: f.hoehe, zeit: uhr + 60, staerke: 40 })
   })

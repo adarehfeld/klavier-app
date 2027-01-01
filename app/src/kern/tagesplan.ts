@@ -1,7 +1,7 @@
 /** Was kommt heute wann dran? Erst die 15 Minuten, dann ohne Ende weiter. */
 
 import type { Stelle } from './einteilen'
-import { aktuellerAbschnitt, amStueck, fehlertaktAufgabe, naechsterSchritt, sofortUeben, type Lernstand, type StueckAufgabe, type Uebungsergebnis } from './lernen'
+import { aktuellerAbschnitt, amStueck, ausdrucksAufgabe, fehlertaktAufgabe, naechsterSchritt, sofortUeben, type Lernstand, type StueckAufgabe, type Uebungsergebnis } from './lernen'
 import { WERTE_TAG as T, WERTE_UEBEN as W } from './werte'
 
 export interface StueckLage { id: string; lern: Lernstand; stellen: Stelle[] }
@@ -20,6 +20,8 @@ export interface Tag {
   /** Die 15 Minuten sind gemeldet */
   voll: boolean
   sofort?: { stueck: string; takte: string[]; versuche: number }
+  /** Gleich nach dem Durchspielen wird an diesem Stück eine Stelle am Ausdruck geübt */
+  ausdruck?: string
   frei?: Frei
 }
 interface Frei {
@@ -30,7 +32,7 @@ interface Frei {
   versuche: Record<string, number>
   erledigt?: boolean
 }
-export type Aufgabe = StueckAufgabe | { art: 'lesen' } | { art: 'aufwaermen'; nr: 0 | 1 }
+export type Aufgabe = StueckAufgabe | { art: 'lesen' } | { art: 'aufwaermen' }
 
 const sekundenVon = (s: StueckLage): number => s.stellen[(s.lern.repertoire?.stelle ?? 0) % Math.max(1, s.stellen.length)]?.sekunden ?? T.ausschnitt
 const nachTermin = (a: StueckLage, b: StueckLage) => (a.lern.repertoire?.faellig ?? '').localeCompare(b.lern.repertoire?.faellig ?? '')
@@ -79,21 +81,25 @@ export function naechsteAufgabe(l: Lage, alt: Tag): { aufgabe: Aufgabe; tag: Tag
     if (s && offen.length) return { aufgabe: fehlertaktAufgabe(s.lern, s.id, offen[0]!), tag }
     delete tag.sofort
   }
+  if (tag.ausdruck) {
+    const s = alle.find((x) => x.id === tag.ausdruck)
+    const a = s && ausdrucksAufgabe(s.lern, s.id)
+    if (a) return { aufgabe: a, tag }
+    delete tag.ausdruck
+  }
   if (tag.geuebt < T.pflicht) {
-    let von = 0
     for (const p of tag.plan) {
-      const a = tag.geuebt < p.bis ? imPlan(l, tag, p, von) : undefined
+      const a = tag.geuebt < p.bis ? imPlan(l, tag, p) : undefined
       if (a) return { aufgabe: a, tag }
-      von = p.bis
     }
   }
   return frei(l, tag, alle)
 }
 
-function imPlan(l: Lage, tag: Tag, p: Planteil, von: number): Aufgabe | undefined {
+function imPlan(l: Lage, tag: Tag, p: Planteil): Aufgabe | undefined {
   switch (p.teil) {
     case 'lesen': return { art: 'lesen' }
-    case 'aufwaermen': return { art: 'aufwaermen', nr: tag.geuebt < (von + p.bis) / 2 ? 0 : 1 }
+    case 'aufwaermen': return { art: 'aufwaermen' }
     case 'repertoire': {
       const s = tag.repertoire.filter((id) => !tag.gespielt.includes(id)).flatMap((id) => l.fertig.find((x) => x.id === id && x.stellen.length) ?? [])[0]
       return s && repertoireAufgabe(s)
@@ -156,6 +162,7 @@ export function verbucheTag(alt: Tag, a: Aufgabe, e: Uebungsergebnis, lern?: Ler
   if (a.art === 'durchspielen') {
     const takte = lern ? sofortUeben(lern, e) : []
     if (takte.length) tag.sofort = { stueck: a.stueck, takte, versuche: 0 }
+    if (lern?.ausdruck?.stelle && (z.was === 'repertoire' || z.was === 'ausdruck')) tag.ausdruck = a.stueck
     if (z.was === 'repertoire') tag.gespielt.push(a.stueck)
     if (z.was === 'amStueck') tag.runde++
     if (tag.frei) tag.frei.erledigt = true

@@ -4,27 +4,32 @@ import { ladeAllgemein, ladeLage, ladeTag, notenVon, sichere } from '../fortschr
 import { ausschnitt } from '../kern/ausschnitt'
 import { alsMs } from '../kern/bewerten'
 import { lesevorrat, leseuebung, merkeLesen, type Lesevorrat } from '../kern/lesen'
-import { aktuellerAbschnitt, verbuche, verbucheRepertoire, type StueckAufgabe, type Uebungsergebnis } from '../kern/lernen'
+import { aktuellerAbschnitt, verbuche, verbucheRepertoire, type Lernstand, type StueckAufgabe, type Uebungsergebnis } from '../kern/lernen'
 import { takteVon, teileVon } from '../kern/partitur'
 import { tonartName, tonartVon } from '../kern/setzer'
 import { baueSpielplan, schlag } from '../kern/spielplan'
 import { aufwaermuebung, type Aufwaermuebung } from '../kern/stufen'
 import { naechsteAufgabe, verbucheTag, wirdVoll, zeitText, type Aufgabe, type Lage, type StueckLage } from '../kern/tagesplan'
 import { Uebeuhr } from '../kern/uhr'
-import { ausErgebnis } from '../kern/urteil'
+import { ausErgebnis, mitKennungen } from '../kern/urteil'
 import { WERTE_HOEREN, WERTE_TAG, WERTE_UEBEN } from '../kern/werte'
 import { klingeLeise, schlage, weckeKlang } from '../klang'
 import { beiVerbindung, beiVorspiel, hoere, pianoHinweis, verbindePiano } from '../klavier'
 import { bleibWach, el, fehlertext, melde, pausezeichen, knopf, zeige } from '../oberflaeche'
 import { stueck, tempoVon } from '../stuecke'
 import { blatt } from './blatt'
+import { ladeBereiche } from './kalibrieren'
 import { start } from './start'
 import { kurzeUebung, type KurzeUebung, type KurzesErgebnis, type Lauf } from './uebung'
-import { wo } from './worte'
+import { tipp, wo } from './worte'
 
 /** Das Stück, zu dem Aufwärmen und Notenlesen passen */
 export const leitstueck = (l: Lage): StueckLage | undefined => l.aktuell ?? l.fertig[0]
 export const leitteil = (s: StueckLage): string => aktuellerAbschnitt(s.lern)?.teil ?? s.lern.abschnitte[0]?.teil ?? ''
+
+/** Abschnitte als Stellen in der Datei, für das Ende von Phrasen */
+export const grenzen = (lern: Lernstand, taktIds: string[]): [number, number][] =>
+  lern.abschnitte.map((a) => [taktIds.indexOf(a.takte[0]!), taktIds.indexOf(a.takte.at(-1)!)] as [number, number]).filter(([v, b]) => v >= 0 && b >= 0)
 
 export async function ueben(rahmen: HTMLElement): Promise<() => void> {
   rahmen.classList.add('notenblatt', 'uebung')
@@ -38,7 +43,8 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
 
   let lage = await ladeLage()
   let tag = await ladeTag(lage)
-  let allgemein = await ladeAllgemein(lage.heute)
+  let allgemein = await ladeAllgemein()
+  const bereiche = await ladeBereiche()
   const uhr = new Uebeuhr(tag.geuebt)
   let lauf: Lauf | undefined
   let ende = false
@@ -109,6 +115,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
       kurzeUebung(flaeche, hilfe, u, ja).then((l) => { lauf = l; if (ende) l.raeume(); else if (dialog) l.haltAn() }, nein)
     })
   }
+  const lernVon = (id: string): Lernstand => (lage.aktuell?.id === id ? lage.aktuell : lage.fertig.find((x) => x.id === id)!).lern
   const amBlatt = async (a: StueckAufgabe, xml: Document, von: number, bis: number): Promise<Uebungsergebnis> => {
     const s = stueck(a.stueck)!
     rahmen.classList.remove('uebung')
@@ -123,8 +130,14 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
       blatt({
         flaeche, fuss, plan, taktIds, titel: s.titel, komponist: s.komponist, jeTeil: false,
         noten: von === 0 && bis === taktIds.length - 1 ? xml : ausschnitt(xml, von, bis, !ganzeTeile),
-        nachher: (roh) => {
+        // Solange die Töne noch nicht sitzen, zählen nur sie
+        ausdruck: a.zweck.was === 'ausdruck' || a.zweck.was === 'repertoire' ? { xml, melodie: s.melodie, bereiche, abschnitte: grenzen(lernVon(a.stueck), taktIds) } : undefined,
+        nachher: (roh, _, ausdruck) => {
           const u = ausErgebnis(roh, taktIds, ziel)
+          if (ausdruck) {
+            u.ausdruck = mitKennungen(ausdruck, taktIds)
+            return { text: 'Weiter', tun: () => ja(u), tipp: u.ausdruck[0] && tipp(xml, u.ausdruck[0]) }
+          }
           if (u.fehler.length) return { text: 'Weiter', tun: () => ja(u) }
           ja(u)
           return undefined
@@ -151,7 +164,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
 
   const zufall = Math.random
   let vorrat: { id: string; teil: string; v: Lesevorrat } | undefined
-  let warm: { nr: number; u: Aufwaermuebung } | undefined
+  let warm: { nr: number; u: Aufwaermuebung; nochmal: boolean } | undefined
   const uebe = async (a: Aufgabe): Promise<KurzesErgebnis | Uebungsergebnis> => {
     if (a.art === 'lesen' || a.art === 'aufwaermen') {
       const s = leitstueck(lage)!
@@ -166,12 +179,12 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
         maleKopf()
         return kurz({ xml: noten, von: 0, bis: takteVon(noten).length - 1, art: 'warten', tempo: 60, ohneZurueck: true })
       }
-      if (warm?.nr !== a.nr) {
-        const haken = Object.entries(s.lern.haken).sort((x, y) => y[1] - x[1])[0]?.[0]
-        warm = { nr: a.nr, u: aufwaermuebung(stueck(s.id)?.stufe ?? 1, { xml, teil, tonart, haken, runde: allgemein.aufwaermen.runde }, a.nr) }
+      if (warm?.nr !== allgemein.warmNr) {
+        const haken = Object.entries(s.lern.haken).sort((x, y) => y[1] - x[1]).map(([t]) => t)
+        warm = { nr: allgemein.warmNr, u: aufwaermuebung(stueck(s.id)?.stufe ?? 1, { xml, teil, tonart, haken }, allgemein.warmNr), nochmal: false }
       }
       const { u } = warm
-      name = `Aufwärmen in ${tonartName(tonart)}`
+      name = `Aufwärmen in ${tonartName(u.tonart)}`
       ort.textContent = u.ausDemStueck ? wo(u.xml, u.von, u.bis, u.hand) : ''
       maleKopf()
       return kurz({ xml: u.xml, von: u.von, bis: u.bis, art: u.art, hand: u.hand, tempo: tempoVon(stueck(s.id)!, teil) * WERTE_UEBEN.tempo.F })
@@ -185,17 +198,24 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     const lang = a.art === 'durchspielen'
     // Beim Durchspielen steht der Titel über den Noten
     name = lang ? '' : s.titel
-    const zusatz = { anhoeren: ', Anhören', warten: '', mitspielen: ', Mitspielen', tempo: ', mit Metronom', durchspielen: '' }[a.art]
+    const zusatz = { anhoeren: ', Anhören', warten: '', mitspielen: ', Mitspielen', tempo: ', mit Metronom', ausdruck: ', Ausdruck', durchspielen: '' }[a.art]
     ort.textContent = lang && von === 0 && bis === ids.length - 1 ? '' : wo(xml, von, bis, a.hand) + zusatz
     maleKopf()
     if (lang) return amBlatt(a, xml, von, bis)
-    return kurz({ xml, von, bis, art: a.art as KurzeUebung['art'], hand: a.hand, imTempo: a.imTempo, tempo: tempoVon(s, teil) * (a.anteil ?? WERTE_UEBEN.tempo.mitspielen) })
+    const stelle = a.zweck.was === 'ausdrucksstelle' ? lernVon(a.stueck).ausdruck?.stelle : undefined
+    return kurz({
+      xml, von, bis, art: a.art as KurzeUebung['art'], hand: a.hand, melodie: s.melodie, bereiche, merkmal: stelle?.merkmal,
+      tipp: stelle && tipp(xml, stelle), abschnitte: grenzen(lernVon(a.stueck), ids),
+      imTempo: a.imTempo, tempo: tempoVon(s, teil) * (a.anteil ?? WERTE_UEBEN.tempo.mitspielen),
+    })
   }
 
   const verbucheAlles = async (a: Aufgabe, e: KurzesErgebnis | Uebungsergebnis) => {
     tag = { ...tag, geuebt: uhr.geuebt }
     if (a.art === 'lesen' || a.art === 'aufwaermen') {
       if (a.art === 'lesen' && 'gespielt' in e) allgemein = { ...allgemein, leseNr: allgemein.leseNr + 1, lesen: merkeLesen(allgemein.lesen, e.gespielt, e.falsch) }
+      // Jeder Durchgang ist eine andere Übung. Nur wenn etwas falsch war, kommt dieselbe noch ein Mal.
+      if (a.art === 'aufwaermen' && warm) { if (e.richtig || warm.nochmal) allgemein = { ...allgemein, warmNr: allgemein.warmNr + 1 }; else warm.nochmal = true }
       tag = verbucheTag(tag, a, e)
       await sichere({ tag, allgemein })
       return
@@ -208,10 +228,12 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     tag = verbucheTag(tag, a, e, lern)
     await sichere({ tag, allgemein, stueck: a.stueck, lern })
     s.lern = lern
+    // Ist das Stück jetzt fertig, rückt das nächste nach
+    if (lage.aktuell === s && lern.phase === 'fertig') lage = await ladeLage(lage.heute)
   }
   /** Bleibt die Stelle stehen, geht es ohne Lücke weiter. Sonst klingt der letzte Ton noch aus. */
-  const gleich = (a: Aufgabe, b: Aufgabe) => a.art !== 'lesen' && a.art !== 'durchspielen' && a.art === b.art
-    && ('takte' in a && 'takte' in b ? a.takte.join() === b.takte.join() && a.hand === b.hand && a.imTempo === b.imTempo : 'nr' in a && 'nr' in b && a.nr === b.nr)
+  const gleich = (a: Aufgabe, b: Aufgabe) => 'takte' in a && 'takte' in b && a.art !== 'durchspielen' && a.art === b.art
+    && a.takte.join() === b.takte.join() && a.hand === b.hand && a.imTempo === b.imTempo
 
   const laufe = async () => {
     let davor: Aufgabe | undefined

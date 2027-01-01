@@ -1,6 +1,7 @@
 /** Die eine Verbindung zum Piano. Sie entsteht von selbst und kommt nach Unterbrechungen wieder. */
 
 import { toene } from './klang'
+import { WERTE_VORSPIEL } from './kern/werte'
 import { Piano, type Ereignis } from './midi'
 
 let piano: Piano | undefined
@@ -37,8 +38,10 @@ const vorspiel = new Set<() => void>()
 export const beiVorspiel = (f: () => void) => { vorspiel.add(f); return () => { vorspiel.delete(f) } }
 
 /** Spielt einen Ton vor, am Piano oder ersatzweise am iPad. */
-export function spieleVor(hoehe: number, dauer: number, staerke = 45, zeit = performance.now()): void {
+export function spieleVor(hoehe: number, dauer: number, staerke = WERTE_VORSPIEL.ohneAngabe, zeit = performance.now()): void {
   if (piano?.ausgaenge.length) piano.spiele(hoehe, staerke, zeit, dauer)
-  else toene(hoehe, zeit, dauer)
+  else toene(hoehe, zeit, dauer, staerke / 150)
   for (const f of [...vorspiel]) f()
 }
+/** Tritt das Pedal beim Vorspielen oder lässt es los */
+export const pedalVor = (unten: boolean, zeit = performance.now()): void => { piano?.sende([0xb0, 64, unten ? 127 : 0], zeit) }
