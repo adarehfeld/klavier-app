@@ -7,7 +7,11 @@ export const WERTE_HOEREN = {
   /** So schnell folgen die Töne einer Verzierung höchstens aufeinander, danach ist es die nächste Note */
   zierAbstand: 250,
   /** Rhythmus: erlaubte Abweichung */
-  toleranz: 150,
+  toleranz: 200,
+  /** Bei langen Noten ohne Metronom entsprechend mehr, als Anteil ihrer Dauer */
+  toleranzAnteil: 0.2,
+  /** Liege ich mit dem Metronom gleichmäßig etwas davor oder dahinter, zählt das bis hierher nicht */
+  versatz: 80,
   /** Töne, die weiter danebenliegen, gehören nicht mehr zu dieser Note */
   suchfenster: 450,
   /** Beim Durchspielen: Pause, ab der es Stocken ist, als Vielfaches der notierten Dauer und mindestens in ms */
@@ -25,12 +29,16 @@ export const WERTE_HOEREN = {
 export const WERTE_UEBEN = {
   abschnittTakte: 4,
   /** So oft hintereinander richtig */
-  serie: { B: 3, C: 2, D: 2, F: 2, G: 2, H: 2, verbinden: 2, stelle: 2 },
+  serie: { B: 1, C: 2, D: 2, F: 1, G: 1, H: 1, verbinden: 1, uebergang: 1, stelle: 2 },
+  /** Ging in einem Schritt etwas daneben, muss er so oft hintereinander klappen */
+  nachFehler: 2,
+  /** Klappt ein Takt mit Metronom so oft nicht, wird er langsamer, höchstens bis zum Tempo von F */
+  langsamerNach: 2,
   /** So viele missglückte Durchgänge insgesamt, dann geht es von B zu C */
   misslungenB: 2,
   /** So viele Versuche insgesamt, dann geht es bei F bis H einen Schritt zurück */
   versucheTempo: 3,
-  tempo: { F: 0.6, G: 0.8, H: 1, I: 0.8, verbinden: 0.8, mitspielen: 0.6 },
+  tempo: { F: 0.6, G: 0.8, H: 1, I: 0.8, verbinden: 0.8, mitspielen: 0.6, fehlertakt: 0.8 },
   /** Höchstens so viele Fehlertakte werden nach dem Durchspielen sofort geübt */
   sofort: 2,
   /** Klappt ein Fehlertakt so oft nicht, kommt er später wieder */

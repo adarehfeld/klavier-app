@@ -58,6 +58,9 @@ export function bewerteTempo(plan: Spielplan, gespielt: Gespielt[], beginn: numb
     vergeben.set(k, p.d)
     treffer.push({ schritt: p.schritt, ton: p.ton, g: gespielt[p.i]! })
   }
+  // Gleichmäßig etwas zu spät oder zu früh ist kein Rhythmusfehler
+  const alleD = [...vergeben.values()].sort((a, b) => a - b)
+  const versatz = alleD.length < 4 ? 0 : Math.max(-W.versatz, Math.min(W.versatz, alleD[alleD.length >> 1]!))
   plan.schritte.forEach((s, si) => {
     const zier = s.erlaubt.length > 0
     s.toene.forEach((t, ti) => {
@@ -65,7 +68,7 @@ export function bewerteTempo(plan: Spielplan, gespielt: Gespielt[], beginn: numb
       if (d === undefined) for (const id of t.ids) merke(fehler, s.takt).noten.add(id)
       else {
         richtig++
-        if (Math.abs(d) > W.toleranz * (zier ? 1.5 : 1)) merke(fehler, s.takt).rhythmus = true
+        if (Math.abs(d - versatz) > W.toleranz * (zier ? 1.5 : 1)) merke(fehler, s.takt).rhythmus = true
       }
     })
   })

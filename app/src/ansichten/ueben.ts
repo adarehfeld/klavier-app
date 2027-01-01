@@ -5,7 +5,7 @@ import { ausschnitt } from '../kern/ausschnitt'
 import { alsMs } from '../kern/bewerten'
 import { lesevorrat, leseuebung, merkeLesen, type Lesevorrat } from '../kern/lesen'
 import { aktuellerAbschnitt, verbuche, genugGespielt, nachDurchgang, verbucheRepertoire, zielVon, type Lernstand, type StueckAufgabe, type Uebungsergebnis, type Ziel } from '../kern/lernen'
-import { takteVon, teileVon } from '../kern/partitur'
+import { takteVon, teileVon, umstaende } from '../kern/partitur'
 import { tonartName, tonartVon } from '../kern/setzer'
 import { baueSpielplan, schlag } from '../kern/spielplan'
 import { aufwaermuebung, type Aufwaermuebung } from '../kern/stufen'
@@ -21,7 +21,7 @@ import { blatt } from './blatt'
 import { ladeBereiche } from './kalibrieren'
 import { start } from './start'
 import { kurzeUebung, type KurzeUebung, type KurzesErgebnis, type Lauf } from './uebung'
-import { tintenblatt } from './tinte'
+import { notenkoepfe } from './notenkoepfe'
 import { tipp, wo } from './worte'
 
 /** Das Stück, zu dem Aufwärmen und Notenlesen passen */
@@ -54,8 +54,6 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
   let dialog: { d: HTMLDialogElement; vonSelbst: boolean; seit: number } | undefined
   let wach = bleibWach()
   let gesichert = 0
-  /** Das neue Stück, an dem ich gerade gearbeitet habe. Am Ende zeigt die App, wie viel davon schon sitzt. */
-  let gearbeitet: string | undefined
 
   const maleKopf = () => {
     links.textContent = pianoHinweis() || name
@@ -70,9 +68,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     if (uhr.geuebt - gesichert > 10) void merkeZeit().catch(() => {})
   }
 
-  const maleZiel = (z?: Ziel) => {
-    ziel.innerHTML = z ? `<svg width="${z.von * 34}" height="26" viewBox="0 0 ${z.von * 34} 26" role="img" aria-label="${z.voll} von ${z.von}">${Array.from({ length: z.von }, (_, i) => `<ellipse cx="${i * 34 + 17}" cy="13" rx="9.5" ry="6.8" transform="rotate(-20 ${i * 34 + 17} 13)" fill="${i < z.voll ? '#1C1B19' : 'none'}" stroke="#1C1B19" stroke-width="1.6"/>`).join('')}</svg>` : ''
-  }
+  const maleZiel = (z?: Ziel, tempo?: number, einheit?: number) => { ziel.innerHTML = z ? notenkoepfe(z, tempo, einheit) : '' }
 
   // Pause ------------------------------------------------------------------------
   function pause(vonSelbst: boolean) {
@@ -83,7 +79,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     void merkeZeit().catch(() => {})
     wach()
     const d = el('dialog', { className: 'menue' })
-    d.append(knopf('Weiter', () => { weckeKlang(); weiter() }, 'text'), knopf('Beenden', () => { weiter(true); return zeige(gearbeitet && stueck(gearbeitet) ? tintenblatt(gearbeitet, start) : start) }, 'text'))
+    d.append(knopf('Weiter', () => { weckeKlang(); weiter() }, 'text'), knopf('Beenden', () => { weiter(true); return zeige(start) }, 'text'))
     d.oncancel = (e) => { e.preventDefault(); weiter() }
     dialog = { d, vonSelbst, seit: Date.now() }
     document.body.append(d)
@@ -234,10 +230,12 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     maleKopf()
     if (lang) return amBlatt(a, xml, von, bis)
     const z = zielVon(lernVon(a.stueck), a)
-    maleZiel(z)
+    const einheit = schlag(umstaende(xml).get(takteVon(xml)[von]!)!)
+    const male = (x?: Ziel) => maleZiel(x, tempoVon(s, teil), einheit)
+    male(z)
     const stelle = a.zweck.was === 'ausdrucksstelle' ? lernVon(a.stueck).ausdruck?.stelle : undefined
     return kurz({
-      sobald: (e) => { maleZiel(z && nachDurchgang(z, e.richtig)); void buche(a, e) },
+      sobald: (e) => { male(z && nachDurchgang(z, e.richtig)); void buche(a, e) },
       xml, von, bis, art: a.art as KurzeUebung['art'], hand: a.hand, melodie: s.melodie, bereiche, merkmal: stelle?.merkmal,
       tipp: stelle && tipp(xml, stelle), abschnitte: grenzen(lernVon(a.stueck), ids),
       imTempo: a.imTempo, tempo: tempoVon(s, teil) * (a.anteil ?? WERTE_UEBEN.tempo.mitspielen),
@@ -262,7 +260,6 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     tag = verbucheTag(tag, a, e, lern)
     await sichere({ tag, allgemein, stueck: a.stueck, lern })
     s.lern = lern
-    if (a.zweck.was !== 'repertoire' && s === lage.aktuell) gearbeitet = a.stueck
     // Ist das Stück jetzt fertig, rückt das nächste nach
     if (lage.aktuell === s && lern.phase === 'fertig') lage = await ladeLage(lage.heute)
   }

@@ -269,10 +269,11 @@ export class Folger {
       const m = median(umgebung.flatMap((y) => Array<number>(Math.max(1, Math.round(y.soll / 24))).fill(y.ist / y.soll)))!
       ms.push(x.ist / x.soll)
       const roh = x.ist - m * x.soll
+      const erlaubt = Math.max(W.toleranz, W.toleranzAnteil * m * x.soll)
       const zuviel = Math.sign(roh) === -Math.sign(ausgleich) ? Math.sign(roh) * Math.max(0, Math.abs(roh) - Math.abs(ausgleich)) : roh
-      ausgleich = Math.abs(zuviel) > W.toleranz ? zuviel : 0
+      ausgleich = Math.abs(zuviel) > erlaubt ? zuviel : 0
       if (zuviel > W.stockenMindestens && x.ist > m * x.soll * W.stockenFaktor) merke(fehler, schritte[x.i]!.takt).gestockt = true
-      else if (Math.abs(zuviel) > W.toleranz) merke(fehler, schritte[x.i]!.takt).rhythmus = true
+      else if (Math.abs(zuviel) > erlaubt) merke(fehler, schritte[x.i]!.takt).rhythmus = true
     })
     return ms
   }

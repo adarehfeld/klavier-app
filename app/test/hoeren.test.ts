@@ -156,6 +156,14 @@ describe('Tempotraining', () => {
     expect(takte(werte([{ art: 'ausgelassen', schritt: i }]))).toEqual([t])
     expect(werte([{ art: 'zusatz', schritt: i, hoehe: 100 }]).fehler.get(t)?.zusatz).toBe(1)
   })
+  it('ist beim Rhythmus nicht kleinlich', () => {
+    for (const d of [165, -165]) expect(werte([{ art: 'spaet', schritt: 5, ms: d }]).fehler.size).toBe(0)
+    // Gleichmäßig etwas hinter dem Metronom ist kein Fehler, deutlich daneben schon
+    const um = (d: number) => bewerteTempo(p, spiele(p, { tempo }).map((g) => ({ ...g, zeit: g.zeit + d })), 1000, ms).fehler.size
+    expect(um(210)).toBe(0)
+    expect(um(400)).toBeGreaterThan(0)
+    for (const d of [165, -165]) { const e = folge(p, [{ art: 'spaet', schritt: 5, ms: d }], { tempo }); expect([...e.fehler.values()].some((f) => f.rhythmus)).toBe(false) }
+  })
   it('merkt, wenn ich gar nicht spiele', () => {
     const e = bewerteTempo(p, [], 1000, ms)
     expect(e.richtigeToene).toBe(0)

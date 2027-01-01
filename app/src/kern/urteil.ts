@@ -20,7 +20,7 @@ export function ausErgebnis(e: Ergebnis, taktIds: string[], zieltempo?: number, 
   for (const [i, f] of e.fehler) {
     const toene = Math.max(f.noten.size, f.zusatz)
     const zeit = mitRhythmus ? (f.gestockt ? 2 : 0) + (f.rhythmus ? 1 : 0) : 0
-    if (toene + zeit) fehler.push({ takt: taktIds[i]!, schwere: toene + zeit, ausrutscher: toene + zeit <= 1 })
+    if (toene + zeit) fehler.push({ takt: taktIds[i]!, schwere: toene + zeit, ausrutscher: toene + zeit <= 1, ...(zeit ? { rhythmus: toene ? 'auch' as const : 'nur' as const } : {}) })
   }
   return {
     richtig: !fehler.length && e.richtigeToene === e.alleToene, fehler,

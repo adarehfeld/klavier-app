@@ -17,10 +17,14 @@ export interface Abschnitt {
   /** Bei E: rechts und links mit wartender Begleitung, dann rechts und links im Tempo */
   stufe: number
   nachE: boolean
+  /** In diesem Schritt ging schon etwas daneben, er muss jetzt öfter klappen */
+  patzer?: boolean
+  /** Wie viele Durchgänge die geschafften Schritte gebraucht haben, für die Anzeige */
+  gebraucht?: Partial<Record<Lernschritt, number>>
   /** Tag, an dem H bestanden war oder das Verbinden vertagt wurde */
   tag?: string
 }
-export interface Fehlertakt { takt: string; seit: string; schwere: number }
+export interface Fehlertakt { takt: string; seit: string; schwere: number; /** Der Rhythmus stimmte nicht: Er wird mit Metronom geübt */ rhythmus?: boolean }
 export interface Repertoire { abstand: number; faellig: string; zuletzt: string; /** Nächste Stelle bei langen Stücken */ stelle: number }
 /** Was am Ausdruck auffiel, mit Kennungen der Takte */
 export interface Auffaelligkeit { merkmal: Merkmal; zeige: [string, string]; uebe: [string, string]; tipp: string; schwere: number }
@@ -38,8 +42,8 @@ export interface Ausdrucksstand {
 export interface Lernstand {
   phase: 'toene' | 'ausdruck' | 'fertig'
   abschnitte: Abschnitt[]
-  /** Fehlerstelle aus C, D oder E, die zuerst sitzen muss */
-  stelle?: { takt: string; hand?: Hand }
+  /** Fehlerstelle, die zuerst sitzen muss. Mit `anteil` kommt das Metronom dazu. */
+  stelle?: { takt: string; hand?: Hand; anteil?: number }
   fehlertakte: Fehlertakt[]
   /** Richtige Durchgänge hintereinander an einzelnen Stellen */
   serien: Record<string, number>
@@ -78,7 +82,7 @@ export interface StueckAufgabe {
   imTempo?: boolean
   zweck: Zweck
 }
-export interface TaktUrteil { takt: string; schwere: number; ausrutscher: boolean }
+export interface TaktUrteil { takt: string; schwere: number; ausrutscher: boolean; /** Auch oder nur der Rhythmus war falsch */ rhythmus?: 'auch' | 'nur' }
 export interface Uebungsergebnis {
   richtig: boolean
   fehler: TaktUrteil[]
@@ -165,12 +169,19 @@ export const genugGespielt = (gespielt: string[] | undefined, alle: number): boo
 export const aktuellerAbschnitt = (l: Lernstand): Abschnitt | undefined => l.abschnitte.find((a) => !a.gleichWie && !hatGelernt(a))
 export const istLetzterAbschnitt = (l: Lernstand): boolean => l.phase !== 'toene' || l.abschnitte.filter((a) => !a.gleichWie && !hatGelernt(a)).length <= 1
 
-export const fehlertaktAufgabe = (l: Lernstand, stueck: string, takt: string): StueckAufgabe => ({ art: 'warten', stueck, takte: mitVorigem(l, takt), zweck: { was: 'fehlertakt', takt } })
+/** Ein einzelner Takt mit Metronom. Klappt er nicht, wird er langsamer. */
+const mitMetronom = (l: Lernstand, k: string, anteil: number): Pick<StueckAufgabe, 'art' | 'anteil'> =>
+  ({ art: 'tempo', anteil: (l.heute?.versuche[k] ?? 0) >= W.langsamerNach ? Math.min(anteil, W.tempo.F) : anteil })
+/** Falsche Töne übe ich ohne Metronom, falschen Rhythmus mit */
+export const fehlertaktAufgabe = (l: Lernstand, stueck: string, takt: string): StueckAufgabe => ({
+  ...(l.fehlertakte.find((f) => f.takt === takt)?.rhythmus ? mitMetronom(l, `fehlertakt:${takt}`, W.tempo.fehlertakt) : { art: 'warten' as const }),
+  stueck, takte: mitVorigem(l, takt), zweck: { was: 'fehlertakt', takt },
+})
 
 /** Was ist am Stück als Nächstes dran? */
 export function naechsterSchritt(l: Lernstand, stueck: string, heute: string): StueckAufgabe | undefined {
   if (l.phase === 'fertig') return undefined
-  if (l.stelle) return { art: 'warten', stueck, takte: mitVorigem(l, l.stelle.takt), hand: l.stelle.hand, zweck: { was: 'stelle', takt: l.stelle.takt } }
+  if (l.stelle) return { ...(l.stelle.anteil ? mitMetronom(l, `stelle:${l.stelle.takt}`, l.stelle.anteil) : { art: 'warten' as const }), stueck, takte: mitVorigem(l, l.stelle.takt), hand: l.stelle.hand, zweck: { was: 'stelle', takt: l.stelle.takt } }
   const frueher = (tag?: string) => !tag || tag < heute
   const abfrage = l.abschnitte.find((a) => a.schritt === 'I' && frueher(a.tag))
   if (abfrage) return { art: 'tempo', stueck, takte: spanne(abfrage), anteil: W.tempo.I, zweck: { was: 'schritt', abschnitt: abfrage.takte[0]! } }
@@ -229,14 +240,21 @@ export function amStueck(l: Lernstand, stueck: string, runde: number): StueckAuf
   return { art: 'durchspielen', stueck, takte: [lauf[0]!.takte[0]!, lauf.at(-1)!.takte.at(-1)!], zweck: { was: 'amStueck' } }
 }
 
-function geheZu(a: Abschnitt, schritt: Lernschritt): void { Object.assign(a, { schritt, serie: 0, versuche: 0, stufe: 0 }) }
+/** `zurueck`: Es geht einen Schritt zurück, weil etwas nicht klappte */
+function geheZu(a: Abschnitt, schritt: Lernschritt, zurueck = false): void { Object.assign(a, { schritt, serie: 0, versuche: 0, stufe: 0, patzer: zurueck }) }
+/** Wer sofort richtig spielt, kommt schnell voran. Nach einem Fehler muss es öfter klappen. */
+type Kurz = 'B' | 'F' | 'G' | 'H' | 'verbinden'
+const noetig = (a: Abschnitt, schritt: Kurz = a.schritt as Kurz) => (a.patzer ? Math.max(W.nachFehler, W.serie[schritt]) : W.serie[schritt])
+const noetigAnStelle = (l: Lernstand, was: 'stelle' | 'fehlertakt' | 'uebergang', k: string) => (was !== 'uebergang' ? W.serie.stelle : k in l.serien ? W.nachFehler : W.serie.uebergang)
+/** Nur wenn einzelne Takte nicht klappen, lohnt es sich, sie herauszugreifen */
+const gezielt = (a: Abschnitt, e: Uebungsergebnis) => a.takte.length > 2 && e.fehler.length > 0 && e.fehler.length * 2 <= a.takte.length
 
 function halbiere(l: Lernstand, a: Abschnitt): boolean {
   if (a.takte.length < 2) return false
   const mitte = Math.ceil(a.takte.length / 2)
   const zweite: Abschnitt = { ...a, takte: a.takte.slice(mitte) }
   a.takte = a.takte.slice(0, mitte)
-  for (const x of [a, zweite]) { geheZu(x, 'B'); x.nachE = false }
+  for (const x of [a, zweite]) { geheZu(x, 'B', true); x.nachE = false; x.gebraucht = {} }
   l.abschnitte.splice(l.abschnitte.indexOf(a) + 1, 0, zweite)
   return true
 }
@@ -252,7 +270,9 @@ export function verbuche(alt: Lernstand, aufgabe: StueckAufgabe, e: Uebungsergeb
     const serie = e.richtig ? (l.serien[k] ?? 0) + 1 : 0
     if (l.heute?.tag !== heute) l.heute = { tag: heute, versuche: {} }
     l.heute.versuche[k] = (l.heute.versuche[k] ?? 0) + 1
-    if (serie < W.serie.stelle) { l.serien[k] = serie; return l }
+    // Auch eine Fehlerstelle hält nicht ewig auf, dann geht es mit dem Abschnitt weiter
+    const genug = z.was === 'stelle' && !serie && l.heute.versuche[k]! >= (aufgabe.art === 'tempo' ? W.versucheTempo : W.sofortVersuche)
+    if (serie < noetigAnStelle(l, z.was, k) && !genug) { l.serien[k] = serie; return l }
     delete l.serien[k]
     delete l.heute.versuche[k]
     if (z.was === 'stelle') delete l.stelle
@@ -275,13 +295,16 @@ export function verbuche(alt: Lernstand, aufgabe: StueckAufgabe, e: Uebungsergeb
   const a = l.abschnitte.find((x) => x.takte[0] === z.abschnitt)
   if (!a) return l
   a.serie = e.richtig ? a.serie + 1 : 0
+  if (!e.richtig) a.patzer = true
+  const fertig = (schritt: Lernschritt) => { a.gebraucht = { ...a.gebraucht, [a.schritt]: noetig(a) }; geheZu(a, schritt) }
   const schlimmster = [...e.fehler].sort((x, y) => y.schwere - x.schwere)[0]?.takt ?? a.takte[0]!
   switch (a.schritt) {
     case 'A': geheZu(a, 'B'); break
     case 'B':
       if (!e.richtig) a.versuche++
-      if (a.serie >= W.serie.B) { geheZu(a, 'F'); a.nachE = false }
-      else if (a.versuche >= W.misslungenB && !(a.nachE && halbiere(l, a))) geheZu(a, 'C')
+      if (a.serie >= noetig(a)) { fertig('F'); a.nachE = false }
+      else if (a.versuche >= W.misslungenB) { if (!(a.nachE && halbiere(l, a))) geheZu(a, 'C') }
+      else if (!e.richtig && gezielt(a, e)) l.stelle = { takt: schlimmster }
       break
     case 'C': case 'D':
       if (!e.richtig) l.stelle = { takt: schlimmster, hand: aufgabe.hand }
@@ -289,27 +312,30 @@ export function verbuche(alt: Lernstand, aufgabe: StueckAufgabe, e: Uebungsergeb
       break
     case 'E':
       if (!e.richtig) l.stelle = { takt: schlimmster, hand: aufgabe.hand }
-      else if (++a.stufe >= 4) { geheZu(a, 'B'); a.nachE = true }
+      else if (++a.stufe >= 4) { geheZu(a, 'B', true); a.nachE = true }
       break
     case 'F': case 'G': case 'H': {
       a.versuche++
       const [davor, danach] = { F: ['B', 'G'], G: ['F', 'H'], H: ['G', 'I'] }[a.schritt] as [Lernschritt, Lernschritt]
-      if (a.serie >= W.serie[a.schritt]) { geheZu(a, danach); if (danach === 'I') a.tag = heute }
-      // War der letzte Versuch richtig, fehlt nur noch einer
-      else if (a.versuche >= W.versucheTempo && !a.serie) geheZu(a, davor)
+      const anteil = W.tempo[a.schritt]
+      if (a.serie >= noetig(a)) { fertig(danach); if (danach === 'I') a.tag = heute }
+      // War der letzte Versuch richtig, fehlt nur noch einer. Hakt es nur am Rhythmus, hilft Üben ohne Metronom nicht.
+      else if (a.versuche >= W.versucheTempo && !a.serie) geheZu(a, davor === 'B' && e.fehler.length && e.fehler.every((f) => f.rhythmus === 'nur') ? 'F' : davor, true)
+      if (!e.richtig && gezielt(a, e) && (a.schritt as Lernschritt) !== 'B') l.stelle = { takt: schlimmster, anteil: Math.min(anteil, W.tempo[a.schritt as 'F' | 'G' | 'H']) }
       break
     }
     case 'I': {
       const v = vorigerAbschnitt(l, a)
-      if (!e.richtig) { geheZu(a, 'B'); a.nachE = false }
+      if (!e.richtig) { geheZu(a, 'B'); a.nachE = false; a.gebraucht = {} }
       else geheZu(a, v && gelernt(l, v) ? 'verbinden' : 'fertig')
       delete a.tag
       break
     }
     case 'verbinden':
       a.versuche++
-      if (a.serie >= W.serie.verbinden) geheZu(a, 'fertig')
-      else if (a.versuche >= W.versucheTempo && !a.serie) { geheZu(a, 'verbinden'); a.tag = heute }
+      if (a.serie >= noetig(a)) geheZu(a, 'fertig')
+      else if (a.versuche >= W.versucheTempo && !a.serie) { geheZu(a, 'verbinden', true); a.tag = heute }
+      else if (!e.richtig && e.fehler.length && e.fehler.length <= 2) l.stelle = { takt: schlimmster, anteil: W.tempo.verbinden }
       break
     case 'fertig': break
   }
@@ -358,7 +384,7 @@ export function verbucheDurchspielen(alt: Lernstand, aufgabe: Pick<StueckAufgabe
     if (!f) { l.sicher[takt] = sicher + 1; l.fehlertakte = l.fehlertakte.filter((x) => x.takt !== takt); continue }
     l.sicher[takt] = 0
     if (f.ausrutscher && sicher >= W.sicherAb) continue
-    l.fehlertakte = [...l.fehlertakte.filter((x) => x.takt !== takt), { takt, seit: heute, schwere: f.schwere }]
+    l.fehlertakte = [...l.fehlertakte.filter((x) => x.takt !== takt), { takt, seit: heute, schwere: f.schwere, ...(f.rhythmus ? { rhythmus: true } : {}) }]
     delete l.serien[`fehlertakt:${takt}`]
   }
   const z = aufgabe.zweck
@@ -368,8 +394,9 @@ export function verbucheDurchspielen(alt: Lernstand, aufgabe: Pick<StueckAufgabe
       t.zuletzt = Math.max(0, ...Object.values(l.teile).map((x) => x.zuletzt)) + 1
       const sauber = !!e.vollstaendig && !e.fehler.length
       if (z.was === 'ganz') {
-        if (t.stufe < 1) { if (sauber) t.stufe = 1 }
-        else if (sauber && Math.abs((e.tempo ?? 1) - 1) <= W.tempoAbweichung && !t.perfekt.includes(heute)) t.perfekt.push(heute)
+        // War es gleich im Zieltempo fehlerfrei, zählt das schon
+        if (sauber) t.stufe = 1
+        if (sauber && Math.abs((e.tempo ?? 1) - 1) <= W.tempoAbweichung && !t.perfekt.includes(heute)) t.perfekt.push(heute)
       }
     }
     const tage = z.was === 'ganz' ? l.tageGanz : l.tageAusdruck
@@ -419,28 +446,44 @@ export function verbucheRepertoire(r: Repertoire, quote: number, heute: string, 
   return { abstand, faellig: plusTage(heute, abstand), zuletzt: heute, stelle }
 }
 
-/** Wie viele richtige Durchgänge diese Aufgabe noch braucht. `bleibt`: Ein Fehler nimmt nichts weg. Ohne Ziel nichts, auch wenn nur einer fehlt. */
-export interface Ziel { voll: number; von: number; bleibt?: boolean }
+/** Eine Reihe Notenköpfe: so viele richtige Durchgänge braucht es, so viele sind geschafft */
+export interface Kopfgruppe { was: 'noten' | 'tempo' | 'rechts' | 'links' | 'begleitung' | 'stelle' | 'einzeln'; /** Anteil am Zieltempo */ anteil?: number; voll: number; von: number }
+/** Alle Notenköpfe unter einer Übung. Beim Erarbeiten sind es vier Gruppen: ohne Metronom und die drei Tempi. Was nach Fehlern dazukommt, steht davor. */
+export interface Ziel {
+  gruppen: Kopfgruppe[]
+  /** Die Gruppe, um die es gerade geht, −1 beim Anhören */
+  jetzt: number
+  /** Ein Fehler nimmt nichts weg */
+  bleibt?: boolean
+  /** Nach einem Fehler sind mehr Durchgänge nötig */
+  waechst?: boolean
+}
+const REIHE = ['B', 'F', 'G', 'H'] as const
 export function zielVon(l: Lernstand, a: StueckAufgabe): Ziel | undefined {
   const z = a.zweck
-  if (a.art === 'anhoeren' || a.art === 'durchspielen') return undefined
-  if (z.was === 'stelle' || z.was === 'fehlertakt' || z.was === 'uebergang') return { voll: l.serien[`${z.was}:${z.takt}`] ?? 0, von: W.serie.stelle }
-  if (z.was === 'ausdrucksstelle') return { voll: l.ausdruck?.stelle?.serie ?? 0, von: A.serie }
-  if (z.was !== 'schritt' && z.was !== 'verbinden') return undefined
-  const x = l.abschnitte.find((y) => y.takte[0] === z.abschnitt)
-  if (!x) return undefined
-  if (x.schritt === 'E') return { voll: x.stufe, von: 4, bleibt: true }
-  const von = (W.serie as Partial<Record<Lernschritt, number>>)[x.schritt]
-  return von ? { voll: Math.min(x.serie, von), von } : undefined
-}
-export const nachDurchgang = (z: Ziel, richtig: boolean): Ziel => ({ ...z, voll: richtig ? Math.min(z.von, z.voll + 1) : z.bleibt ? z.voll : 0 })
-
-/** Wie gut jeder Takt schon sitzt: 0 noch nicht, 1 die Töne stimmen, das Tempo fehlt noch, 2 gelernt */
-export function tinte(l: Lernstand): Map<string, 0 | 1 | 2> {
-  const stufe = (a: Abschnitt): 0 | 1 | 2 => {
-    if (l.phase !== 'toene' || gelernt(l, a)) return 2
-    const vorbild = a.gleichWie ? l.abschnitte.filter((x) => !x.gleichWie && x.takte.some((t) => a.gleichWie!.includes(t))) : [a]
-    return vorbild.length && vorbild.every((x) => hatGelernt(x) || x.schritt === 'F' || x.schritt === 'G' || x.schritt === 'H') ? 1 : 0
+  if (a.art === 'durchspielen' || (a.art === 'anhoeren' && z.was !== 'schritt')) return undefined
+  const allein = (voll: number, von: number, waechst = false): Ziel => ({ gruppen: [{ was: 'einzeln', voll, von }], jetzt: 0, waechst })
+  if (z.was === 'fehlertakt' || z.was === 'uebergang') {
+    const k = `${z.was}:${z.takt}`
+    return allein(l.serien[k] ?? 0, noetigAnStelle(l, z.was, k), true)
   }
-  return new Map(l.abschnitte.flatMap((a) => { const s = stufe(a); return a.takte.map((t) => [t, s] as const) }))
+  if (z.was === 'ausdrucksstelle') return allein(l.ausdruck?.stelle?.serie ?? 0, A.serie)
+  const x = z.was === 'schritt' || z.was === 'verbinden' ? l.abschnitte.find((y) => y.takte[0] === z.abschnitt) : z.was === 'stelle' ? l.abschnitte.find((y) => y.takte.includes(z.takt) && y.schritt !== 'A') : undefined
+  if (!x) return undefined
+  const umweg: Kopfgruppe | undefined = z.was === 'stelle' ? { was: 'stelle', voll: l.serien[`stelle:${z.takt}`] ?? 0, von: W.serie.stelle }
+    : x.schritt === 'C' ? { was: 'rechts', voll: x.serie, von: W.serie.C } : x.schritt === 'D' ? { was: 'links', voll: x.serie, von: W.serie.D }
+    : x.schritt === 'E' ? { was: 'begleitung', voll: x.stufe, von: 4 } : undefined
+  const schritt = x.schritt === 'A' || x.schritt === 'C' || x.schritt === 'D' || x.schritt === 'E' ? 'B' : x.schritt
+  const jetzt = (REIHE as readonly string[]).indexOf(schritt)
+  // Beim Verbinden gibt es nur ein Tempo
+  if (jetzt < 0) return umweg ? { gruppen: [umweg], jetzt: 0 } : x.schritt === 'verbinden' ? allein(Math.min(x.serie, noetig(x)), noetig(x), true) : undefined
+  const gruppen = REIHE.map((s, i): Kopfgruppe => {
+    const von = i < jetzt ? x.gebraucht?.[s] ?? W.serie[s] : i === jetzt && s === x.schritt ? noetig(x) : W.serie[s]
+    return { was: s === 'B' ? 'noten' : 'tempo', ...(s === 'B' ? {} : { anteil: W.tempo[s] }), voll: i < jetzt ? von : i === jetzt && s === x.schritt ? Math.min(x.serie, von) : 0, von }
+  })
+  if (umweg) gruppen.splice(jetzt, 0, umweg)
+  return { gruppen, jetzt: x.schritt === 'A' ? -1 : jetzt, bleibt: !umweg ? false : umweg.was === 'begleitung', waechst: !umweg }
+}
+export function nachDurchgang(z: Ziel, richtig: boolean): Ziel {
+  return { ...z, gruppen: z.gruppen.map((g, i) => (i !== z.jetzt ? g : richtig ? { ...g, voll: Math.min(g.von, g.voll + 1) } : z.bleibt ? g : { ...g, voll: 0, von: z.waechst ? Math.max(W.nachFehler, g.von) : g.von })) }
 }

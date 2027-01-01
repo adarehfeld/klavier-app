@@ -5,7 +5,7 @@ import { spielstellen, teileEin } from '../src/kern/einteilen'
 import { Folger } from '../src/kern/folgen'
 import { lesevorrat, leseuebung, merkeLesen } from '../src/kern/lesen'
 import { baende } from '../src/kern/heft'
-import { nachDurchgang, tinte, zielVon, aktuellerAbschnitt, amStueck, beginneStueck, gelernt, naechsterSchritt, neuerTag, passeAn, plusTage, verbuche, verbucheDurchspielen, verbucheRepertoire, type Lernstand, type StueckAufgabe, type Uebungsergebnis } from '../src/kern/lernen'
+import { fehlertaktAufgabe, nachDurchgang, zielVon, aktuellerAbschnitt, amStueck, beginneStueck, gelernt, naechsterSchritt, neuerTag, passeAn, plusTage, verbuche, verbucheDurchspielen, verbucheRepertoire, type Lernstand, type StueckAufgabe, type Uebungsergebnis } from '../src/kern/lernen'
 import { begleitung } from '../src/kern/mitspielen'
 import { takteVon, umstaende } from '../src/kern/partitur'
 import { midi, setzeUebung, tonartName, tonartVon } from '../src/kern/setzer'
@@ -66,14 +66,39 @@ describe('Lernschritte', () => {
   it('läuft ohne Fehler von A über B und F bis H durch', () => {
     let l = weiter(neu(), [gut])
     expect(schrittVon(l)).toBe('B')
-    l = weiter(l, mal(3)); expect(schrittVon(l)).toBe('F')
-    l = weiter(l, mal(2)); expect(schrittVon(l)).toBe('G')
-    l = weiter(l, mal(2)); expect(schrittVon(l)).toBe('H')
-    l = weiter(l, mal(2)); expect(schrittVon(l)).toBe('I')
+    for (const s of ['F', 'G', 'H', 'I']) { l = weiter(l, [gut]); expect(schrittVon(l)).toBe(s) }
     expect(gelernt(l, l.abschnitte[0]!)).toBe(true)
   })
+  it('verlangt nach einem Fehler zwei richtige Durchgänge und übt zuerst die Stelle', () => {
+    let l = weiter(neu(), [gut, gut, schlecht('t3')]) // bei F
+    expect(naechsterSchritt(l, 's', H)).toMatchObject({ art: 'tempo', anteil: 0.6, takte: ['t2', 't3'], zweck: { was: 'stelle' } })
+    l = weiter(l, mal(2)); expect(l.stelle).toBeUndefined()
+    l = weiter(l, [gut]); expect(schrittVon(l)).toBe('F')
+    l = weiter(l, [gut]); expect(schrittVon(l)).toBe('G')
+    l = weiter(l, [gut]); expect(schrittVon(l)).toBe('H')
+    // Die Stelle wird langsamer, wenn sie nicht klappt, und hält nicht ewig auf
+    l = weiter(l, [schlecht('t3'), schlecht('t3'), schlecht('t3')])
+    expect(naechsterSchritt(l, 's', H)).toMatchObject({ anteil: 0.6, zweck: { was: 'stelle' } })
+    l = weiter(l, [schlecht('t3')])
+    expect(naechsterSchritt(l, 's', H)).toMatchObject({ anteil: 1, takte: ['t1', 't4'] })
+  })
+  it('übt falschen Rhythmus mit Metronom und falsche Töne ohne', () => {
+    const mit = (rhythmus?: 'nur' | 'auch') => {
+      const l = beginneStueck(einteilung(2))
+      for (const a of l.abschnitte) a.schritt = 'fertig'
+      const e: Uebungsergebnis = { richtig: false, fehler: [{ takt: 't3', schwere: 2, ausrutscher: false, rhythmus }] }
+      return fehlertaktAufgabe(verbucheDurchspielen(l, {}, e, H), 's', 't3')
+    }
+    expect(mit('nur')).toMatchObject({ art: 'tempo', anteil: 0.8, takte: ['t2', 't3'] })
+    expect(mit('auch').art).toBe('tempo')
+    expect(mit().art).toBe('warten')
+    // Hakt es bei F nur am Rhythmus, geht es nicht zurück zum Üben ohne Metronom
+    let l = weiter(neu(), mal(2))
+    const schief: Uebungsergebnis = { richtig: false, fehler: ['t1', 't2', 't3'].map((takt) => ({ takt, schwere: 1, ausrutscher: true, rhythmus: 'nur' as const })) }
+    l = weiter(l, mal(3, schief)); expect(schrittVon(l)).toBe('F')
+  })
   it('geht nach zwei missglückten Durchgängen insgesamt zu C, D, E und zurück zu B', () => {
-    let l = weiter(neu(), [gut, schlecht(), gut, gut, schlecht()])
+    let l = weiter(neu(), [gut, schlecht(), gut, gut, gut, schlecht()])
     expect(schrittVon(l)).toBe('C')
     expect(naechsterSchritt(l, 's', H)!.hand).toBe('rechts')
     l = weiter(l, mal(2)); expect(schrittVon(l)).toBe('D')
@@ -83,9 +108,10 @@ describe('Lernschritte', () => {
     for (let i = 0; i < 4; i++) { const a = naechsterSchritt(l, 's', H)!; folge.push([a.hand, !!a.imTempo]); l = weiter(l, [gut]) }
     expect(folge).toEqual([['rechts', false], ['links', false], ['rechts', true], ['links', true]])
     expect(schrittVon(l)).toBe('B')
+    l = weiter(l, mal(2)); expect(schrittVon(l)).toBe('F')
   })
   it('übt die Fehlerstelle mit dem Takt davor, bis sie zweimal hintereinander klappt', () => {
-    let l = weiter(neu(), [gut, schlecht(), schlecht(), schlecht('t3')])
+    let l = weiter(neu(), [gut, schlecht(), gut, gut, schlecht(), schlecht('t3')])
     const a = naechsterSchritt(l, 's', H)!
     expect(a).toMatchObject({ takte: ['t2', 't3'], hand: 'rechts', zweck: { was: 'stelle', takt: 't3' } })
     l = weiter(l, [gut, schlecht('t3'), gut])
@@ -96,9 +122,10 @@ describe('Lernschritte', () => {
   })
   it('halbiert den Abschnitt, wenn es nach E noch zweimal nicht klappt, bis höchstens ein Takt übrig ist', () => {
     const scheitere = (l: Lernstand) => {
-      while (schrittVon(l) !== 'E') l = weiter(l, [schrittVon(l) === 'B' ? schlecht('t1') : gut])
+      while (schrittVon(l) !== 'E') l = weiter(l, [!l.stelle && schrittVon(l) === 'B' ? schlecht('t1') : gut])
       l = weiter(l, mal(4))
-      return weiter(l, mal(2, schlecht('t1')))
+      while (schrittVon(l) === 'B' && l.abschnitte[0]!.nachE) l = weiter(l, [l.stelle ? gut : schlecht('t1')])
+      return l
     }
     let l = scheitere(weiter(neu(), [gut]))
     expect(l.abschnitte.map((a) => [a.takte.length, a.schritt])).toEqual([[2, 'B'], [2, 'B']])
@@ -109,31 +136,33 @@ describe('Lernschritte', () => {
     expect(schrittVon(l)).toBe('C')
   })
   it('geht im Tempo nach drei Versuchen einen Schritt zurück, außer der letzte war richtig', () => {
-    let l = weiter(neu(), mal(4)) // F
-    l = weiter(l, [schlecht(), gut, schlecht()]); expect(schrittVon(l)).toBe('B')
-    l = weiter(l, mal(5)); expect(schrittVon(l)).toBe('G')
-    l = weiter(l, [schlecht(), schlecht(), gut]); expect(schrittVon(l)).toBe('G')
+    // Überall etwas falsch: Da hilft keine einzelne Stelle
+    const ueberall: Uebungsergebnis = { richtig: false, fehler: ['t1', 't2', 't3'].map((takt) => ({ takt, schwere: 1, ausrutscher: true })) }
+    let l = weiter(neu(), mal(2)) // F
+    l = weiter(l, [ueberall, gut, ueberall]); expect(schrittVon(l)).toBe('B')
+    l = weiter(l, mal(2)); expect(schrittVon(l)).toBe('F')
+    l = weiter(l, [gut, ueberall, ueberall, gut]); expect(schrittVon(l)).toBe('G')
     l = weiter(l, [gut]); expect(schrittVon(l)).toBe('H')
-    l = weiter(l, mal(3, schlecht())); expect(schrittVon(l)).toBe('G')
+    l = weiter(l, mal(3, ueberall)); expect(schrittVon(l)).toBe('G')
   })
   it('fragt am nächsten Tag ab und verbindet dann', () => {
-    let l = weiter(neu(3), mal(20))
+    let l = weiter(neu(3), mal(10))
     expect(l.abschnitte.map((a) => a.schritt)).toEqual(['I', 'I', 'A'])
     const morgen = plusTage(H, 1)
     expect(naechsterSchritt(l, 's', morgen)).toMatchObject({ art: 'tempo', anteil: 0.8, takte: ['t1', 't4'] })
     l = weiter(l, [gut, gut], morgen)
     expect(l.abschnitte.map((a) => a.schritt)).toEqual(['fertig', 'verbinden', 'A'])
     expect(naechsterSchritt(l, 's', morgen)).toMatchObject({ takte: ['t1', 't8'], anteil: 0.8, zweck: { was: 'verbinden' } })
-    l = weiter(l, mal(2), morgen)
+    l = weiter(l, [gut], morgen)
     expect(schrittVon(l, 1)).toBe('fertig')
     expect(naechsterSchritt(l, 's', morgen)).toMatchObject({ art: 'anhoeren', takte: ['t9', 't12'] })
-    let m = weiter(neu(3), mal(20))
+    let m = weiter(neu(3), mal(10))
     m = weiter(m, [schlecht()], morgen)
     expect(schrittVon(m)).toBe('B')
   })
   it('lernt gleiche Abschnitte nur einmal', () => {
     const e = einteilung(3)
-    const l = weiter(beginneStueck([e[0]!, { ...e[1]!, gleichWie: e[0]!.takte }, e[2]!]), mal(10))
+    const l = weiter(beginneStueck([e[0]!, { ...e[1]!, gleichWie: e[0]!.takte }, e[2]!]), mal(5))
     expect(aktuellerAbschnitt(l)!.takte[0]).toBe('t9')
     expect(gelernt(l, l.abschnitte[1]!)).toBe(true)
   })
@@ -141,9 +170,11 @@ describe('Lernschritte', () => {
     let l = beginneStueck(einteilung(2))
     for (const a of l.abschnitte) a.schritt = 'fertig'
     expect(naechsterSchritt(l, 's', H)).toMatchObject({ takte: ['t4', 't5'], zweck: { was: 'uebergang' } })
-    l = weiter(l, mal(2))
-    expect(naechsterSchritt(l, 's', H)).toMatchObject({ art: 'durchspielen', anteil: 0.8, takte: ['t1', 't8'] })
     l = weiter(l, [gut])
+    expect(naechsterSchritt(l, 's', H)).toMatchObject({ art: 'durchspielen', anteil: 0.8, takte: ['t1', 't8'] })
+    // Gleich im Zieltempo fehlerfrei zählt schon als perfekt
+    expect(weiter(l, [gut]).teile['']!.perfekt).toEqual([H])
+    l = weiter(l, [{ ...gut, tempo: 0.8 }])
     expect(naechsterSchritt(l, 's', H)!.anteil).toBe(1)
     l = weiter(l, [{ ...gut, tempo: 0.9 }]); expect(l.teile['']!.perfekt).toEqual([])
     l = weiter(l, [gut, gut]); expect(l.teile['']!.perfekt).toEqual([H]); expect(l.phase).toBe('toene')
@@ -173,7 +204,7 @@ describe('Lernschritte', () => {
     expect(naechsterSchritt(l, 's', plusTage(H, 1))).toMatchObject({ takte: ['t1', 't2'], zweck: { was: 'fehlertakt' } })
   })
   it('behält den Fortschritt, wenn sich Takte ändern', () => {
-    let l = weiter(beginneStueck(einteilung(2)), mal(10))
+    let l = weiter(beginneStueck(einteilung(2)), mal(5))
     const e = einteilung(2)
     e[0]!.takte = ['t1', 't2', 't99', 't4']
     l = passeAn(l, e)
@@ -409,7 +440,7 @@ function tonartAusTest(q: number, moll: boolean) {
   return { grundton: reihe[((i % 7) + 7) % 7]!, alter: Math.floor(i / 7) }
 }
 
-describe('Ziel, Tinte und Heft', () => {
+describe('Ziel und Heft', () => {
   it('zählt die Notenköpfe genauso wie die Methode', () => {
     let l = beginneStueck(einteilung(2))
     let fertig = 0
@@ -420,26 +451,31 @@ describe('Ziel, Tinte und Heft', () => {
       const richtig = i % 5 !== 3
       const neu = verbuche(l, a, richtig ? gut : schlecht(a.takte[0], 1), plusTage(H, i))
       if (z) {
-        expect(z.voll).toBeLessThan(z.von)
-        const danach = nachDurchgang(z, richtig)
-        const b = naechsterSchritt(neu, 's', plusTage(H, i))
-        const gleich = b && b.art === a.art && b.hand === a.hand && b.anteil === a.anteil && b.takte.join() === a.takte.join() && JSON.stringify(b.zweck) === JSON.stringify(a.zweck)
-        // Sind alle voll, geht es wirklich weiter
-        if (danach.voll === danach.von) { fertig++; expect(gleich && !z.bleibt && zielVon(neu, b)?.voll).toBeFalsy() }
-        else if (gleich && a.zweck.was === 'schritt') expect(zielVon(neu, b)).toEqual(danach)
+        const nach = nachDurchgang(z, richtig)
+        if (a.zweck.was === 'schritt') expect(z.gruppen.filter((g) => g.was === 'noten' || g.was === 'tempo').length).toBe(a.takte && l.abschnitte.find((x) => x.takte[0] === a.takte[0])!.schritt === 'I' ? 0 : 4)
+        const vor = z.gruppen[z.jetzt]
+        const danach = nach.gruppen[z.jetzt]
+        if (vor && danach) {
+          expect(vor.voll).toBeLessThan(vor.von)
+          const b = naechsterSchritt(neu, 's', plusTage(H, i))
+          const gleich = b && b.art === a.art && b.hand === a.hand && b.anteil === a.anteil && b.takte.join() === a.takte.join() && JSON.stringify(b.zweck) === JSON.stringify(a.zweck)
+          // Sind alle voll, geht es wirklich weiter
+          if (danach.voll === danach.von) { fertig++; expect(!!gleich && !z.bleibt).toBe(false) }
+          else if (gleich && a.zweck.was === 'schritt') expect(zielVon(neu, b)).toEqual(nach)
+        }
       }
       l = neu
     }
     expect(fertig).toBeGreaterThan(8)
   })
-  it('färbt, was sitzt', () => {
-    const l = beginneStueck([...einteilung(2), { teil: '', takte: ['x1', 'x2'], gleichWie: ['t1', 't2'] }])
-    expect([...new Set(tinte(l).values())]).toEqual([0])
-    l.abschnitte[0]!.schritt = 'G'
-    expect([tinte(l).get('t1'), tinte(l).get('t5'), tinte(l).get('x1')]).toEqual([1, 0, 1])
-    l.abschnitte[0]!.schritt = 'I'
-    expect([tinte(l).get('t4'), tinte(l).get('t5'), tinte(l).get('x2')]).toEqual([2, 0, 2])
-    expect([...new Set(tinte({ ...l, phase: 'ausdruck' }).values())]).toEqual([2])
+  it('zeigt beim Erarbeiten immer vier Gruppen, und was nach Fehlern dazukommt, davor', () => {
+    const bild = (l: Lernstand) => zielVon(l, naechsterSchritt(l, 's', H)!)!.gruppen.map((g) => `${g.was}${g.anteil ?? ''} ${g.voll}/${g.von}`)
+    let l = beginneStueck(einteilung(1))
+    expect(bild(l)).toEqual(['noten 0/1', 'tempo0.6 0/1', 'tempo0.8 0/1', 'tempo1 0/1'])
+    l = weiter(l, [gut, gut, schlecht('t3')])
+    expect(bild(l)).toEqual(['noten 1/1', 'stelle 0/2', 'tempo0.6 0/2', 'tempo0.8 0/1', 'tempo1 0/1'])
+    l = weiter(l, mal(4))
+    expect(bild(l)).toEqual(['noten 1/1', 'tempo0.6 2/2', 'tempo0.8 0/1', 'tempo1 0/1'])
   })
   it('ordnet fertige Stücke in Bände', () => {
     const b = baende(Array.from({ length: 12 }, (_, i) => ({ n: i, fertigAm: plusTage(H, 20 - i) })))
