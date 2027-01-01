@@ -462,7 +462,7 @@ const REIHE = ['B', 'F', 'G', 'H'] as const
 export function zielVon(l: Lernstand, a: StueckAufgabe): Ziel | undefined {
   const z = a.zweck
   if (a.art === 'durchspielen' || (a.art === 'anhoeren' && z.was !== 'schritt')) return undefined
-  const allein = (voll: number, von: number, waechst = false): Ziel => ({ gruppen: [{ was: 'einzeln', voll, von }], jetzt: 0, waechst })
+  const allein = (voll: number, von: number, waechst = false): Ziel => ({ gruppen: [{ ...(a.art === 'tempo' ? { was: 'tempo', anteil: a.anteil } : { was: a.art === 'warten' ? 'noten' : 'einzeln' }), voll, von }], jetzt: 0, waechst })
   if (z.was === 'fehlertakt' || z.was === 'uebergang') {
     const k = `${z.was}:${z.takt}`
     return allein(l.serien[k] ?? 0, noetigAnStelle(l, z.was, k), true)
@@ -470,7 +470,7 @@ export function zielVon(l: Lernstand, a: StueckAufgabe): Ziel | undefined {
   if (z.was === 'ausdrucksstelle') return allein(l.ausdruck?.stelle?.serie ?? 0, A.serie)
   const x = z.was === 'schritt' || z.was === 'verbinden' ? l.abschnitte.find((y) => y.takte[0] === z.abschnitt) : z.was === 'stelle' ? l.abschnitte.find((y) => y.takte.includes(z.takt) && y.schritt !== 'A') : undefined
   if (!x) return undefined
-  const umweg: Kopfgruppe | undefined = z.was === 'stelle' ? { was: 'stelle', voll: l.serien[`stelle:${z.takt}`] ?? 0, von: W.serie.stelle }
+  const umweg: Kopfgruppe | undefined = z.was === 'stelle' ? { was: 'stelle', ...(a.art === 'tempo' ? { anteil: a.anteil } : {}), voll: l.serien[`stelle:${z.takt}`] ?? 0, von: W.serie.stelle }
     : x.schritt === 'C' ? { was: 'rechts', voll: x.serie, von: W.serie.C } : x.schritt === 'D' ? { was: 'links', voll: x.serie, von: W.serie.D }
     : x.schritt === 'E' ? { was: 'begleitung', voll: x.stufe, von: 4 } : undefined
   const schritt = x.schritt === 'A' || x.schritt === 'C' || x.schritt === 'D' || x.schritt === 'E' ? 'B' : x.schritt

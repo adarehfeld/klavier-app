@@ -28,6 +28,8 @@ export interface SatzWunsch {
   linie: number
   /** Kennungen der Takte, die eine neue Zeile beginnen. Ohne Angabe bricht Verovio selbst um. */
   umbrueche?: string[]
+  /** Noten, deren Finger die App nur vorschlägt */
+  vorschlaege?: Set<string>
 }
 
 /** Jedes Stück eines Werks beginnt mit einer neuen Zeile, mit Taktart und Schlüssel. */
@@ -39,7 +41,7 @@ export async function setze(xml: Document, wunsch: SatzWunsch): Promise<Zeile[]>
   return zeilen
 }
 
-async function setzeStueck(xml: Document, { breite, linie, umbrueche }: SatzWunsch, name = ''): Promise<Zeile[]> {
+async function setzeStueck(xml: Document, { breite, linie, umbrueche, vorschlaege }: SatzWunsch, name = ''): Promise<Zeile[]> {
   const vrv = await ladeVerovio()
   const scale = ((linie * MM) / 18) * 100
   let quelle = xml
@@ -69,6 +71,7 @@ async function setzeStueck(xml: Document, { breite, linie, umbrueche }: SatzWuns
       nimmSchrift(buehne)
       const defs = new Map([...buehne.querySelectorAll('defs > *')].map((d) => [d.id, d]))
       for (const g of buehne.querySelectorAll('.placeholder, .pageMilestone')) g.remove()
+      for (const id of vorschlaege ?? []) buehne.querySelector(`[data-startid="#${id}"]`)?.classList.add('vorschlag')
       const gemessen = [...buehne.querySelectorAll<SVGGElement>('g.system')].map((g) => {
         richteNummerAus(g, nummern)
         if (name && !zeilen.length && g === buehne.querySelector('g.system')) schreibeName(g, name)
@@ -177,6 +180,12 @@ export function noteBei(blatt: Element, x: number, y: number, mitPausen = false,
   const hier = nah.filter((n, i) => !i || n.d < GLEICHE_STELLE)
   const i = hier.findIndex((n) => n.id === bisher)
   return (i >= 0 ? hier[(i + 1) % hier.length] : hier[0])?.id
+}
+
+/** Der vorgeschlagene Finger, auf den ich tippe. Zielen muss ich nicht. */
+export function vorschlagBei(blatt: Element, x: number, y: number): string | undefined {
+  const nah = [...blatt.querySelectorAll('.vorschlag')].map((f) => { const k = f.getBoundingClientRect(); return { id: f.getAttribute('data-startid')!.slice(1), d: Math.hypot(x - (k.left + k.right) / 2, y - (k.top + k.bottom) / 2) } }).sort((a, b) => a.d - b.d)[0]
+  return nah && nah.d < TIPPWEITE ? nah.id : undefined
 }
 
 /** Färbt die gewählte Note und ihre Fingersatzzahl blau. */

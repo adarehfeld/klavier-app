@@ -71,6 +71,8 @@ export const WERTE_TAG = {
   pauseNach: 60,
   /** Millisekunden zwischen zwei Durchgängen */
   luecke: 1200,
+  /** So lange steht die Zwischenseite, wenn etwas anderes drankommt */
+  zwischenseite: 2800,
   /** Millisekunden, die Fehler nach dem Tempotraining zu sehen sind */
   fehlerZeigen: 3500,
 }

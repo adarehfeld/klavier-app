@@ -5,7 +5,9 @@ import { ausschnitt } from '../kern/ausschnitt'
 import { alsMs } from '../kern/bewerten'
 import { lesevorrat, leseuebung, merkeLesen, type Lesevorrat } from '../kern/lesen'
 import { aktuellerAbschnitt, verbuche, genugGespielt, nachDurchgang, verbucheRepertoire, zielVon, type Lernstand, type StueckAufgabe, type Uebungsergebnis, type Ziel } from '../kern/lernen'
-import { takteVon, teileVon, umstaende } from '../kern/partitur'
+import { anlass, thema } from '../kern/anlass'
+import { setzeFinger } from '../kern/bearbeiten'
+import { schreibXml, takteVon, teileVon, umstaende } from '../kern/partitur'
 import { tonartName, tonartVon } from '../kern/setzer'
 import { baueSpielplan, schlag } from '../kern/spielplan'
 import { aufwaermuebung, type Aufwaermuebung } from '../kern/stufen'
@@ -16,7 +18,8 @@ import { WERTE_HOEREN, WERTE_TAG, WERTE_UEBEN } from '../kern/werte'
 import { klingeLeise, schlage, weckeKlang } from '../klang'
 import { beiVerbindung, beiVorspiel, hoere, pianoHinweis, verbindePiano } from '../klavier'
 import { bleibWach, el, fehlertext, melde, pausezeichen, knopf, zeige } from '../oberflaeche'
-import { stueck, tempoVon } from '../stuecke'
+import { vorschlagBei } from '../satz'
+import { aendere, stueck, tempoVon } from '../stuecke'
 import { blatt } from './blatt'
 import { ladeBereiche } from './kalibrieren'
 import { start } from './start'
@@ -35,13 +38,13 @@ export const grenzen = (lern: Lernstand, taktIds: string[]): [number, number][] 
 export async function ueben(rahmen: HTMLElement): Promise<() => void> {
   rahmen.classList.add('notenblatt', 'uebung')
   const links = el('div', { className: 'neben' })
-  const ort = el('div', { className: 'neben' })
+  const grund = el('div', { className: 'anlass' })
   const zeit = el('div', { className: 'zeit' })
   const flaeche = el('main')
   const hilfe = el('div', { className: 'hilfe' })
   const ziel = el('div', { className: 'ziel' })
   const fuss = el('footer', { hidden: true })
-  rahmen.append(el('header', {}, links, el('div', { className: 'rechts' }, ort, zeit, pausezeichen(() => pause(false)))), flaeche, hilfe, ziel, fuss)
+  rahmen.append(el('header', {}, links, el('div', { className: 'rechts' }, zeit, pausezeichen(() => pause(false)))), grund, flaeche, hilfe, ziel, fuss)
 
   let lage = await ladeLage()
   let tag = await ladeTag(lage)
@@ -71,7 +74,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
   const maleZiel = (z?: Ziel, tempo?: number, einheit?: number) => { ziel.innerHTML = z ? notenkoepfe(z, tempo, einheit) : '' }
 
   // Pause ------------------------------------------------------------------------
-  function pause(vonSelbst: boolean) {
+  function pause(vonSelbst: boolean, inhalt?: HTMLElement[]) {
     if (dialog || ende) return
     lauf?.haltAn()
     if (!vonSelbst) uhr.regung(performance.now())
@@ -79,7 +82,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     void merkeZeit().catch(() => {})
     wach()
     const d = el('dialog', { className: 'menue' })
-    d.append(knopf('Weiter', () => { weckeKlang(); weiter() }, 'text'), knopf('Beenden', () => { weiter(true); return zeige(start) }, 'text'))
+    d.append(...inhalt ?? [knopf('Weiter', () => { weckeKlang(); weiter() }, 'text'), knopf('Beenden', () => { weiter(true); return zeige(start) }, 'text')])
     d.oncancel = (e) => { e.preventDefault(); weiter() }
     dialog = { d, vonSelbst, seit: Date.now() }
     document.body.append(d)
@@ -98,9 +101,35 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     lauf?.weiter()
     for (const f of nachPause.splice(0)) f()
   }
+  /** Ein vorgeschlagener Finger passt nicht oder soll bleiben: Ein Tipp darauf, und er steht fest in den Noten. */
+  let fingerVon: string | undefined
+  const waehleFinger = (e: MouseEvent) => {
+    const note = fingerVon && !dialog ? vorschlagBei(flaeche, e.clientX, e.clientY) : undefined
+    if (!note) return
+    const id = fingerVon!
+    const nimm = async (f: string) => {
+      const xml = (await notenVon(id)).cloneNode(true) as Document
+      setzeFinger(xml, note, f)
+      await aendere(id, {}, { [`noten:${id}`]: schreibXml(xml) })
+      weiter(true)
+      return zeige(ueben)
+    }
+    pause(false, [el('p', { textContent: 'Welcher Finger?' }), el('div', { className: 'reihe eng' }, ...['1', '2', '3', '4', '5'].map((f) => { const b = knopf(f, () => nimm(f)); b.classList.add('finger'); return b })), knopf('Zurück', () => weiter(), 'text')])
+  }
+  flaeche.addEventListener('click', waehleFinger)
   const nachPause: (() => void)[] = []
   /** Wartet kurz. Eine Pause dazwischen verlängert das Warten. */
   const warte = (ms: number) => new Promise<void>((ja) => setTimeout(() => (dialog ? nachPause.push(ja) : ja()), ms))
+
+  /** Wie ein Zwischentitel im Heft: Jetzt kommt etwas anderes, und warum. Ein Tipp überspringt sie. */
+  const zwischenseite = async (titel: string, ort: string, warum: string) => {
+    const seite = el('div', { className: 'zwischenseite' }, el('h1', { textContent: titel }), el('p', { className: 'warum', textContent: warum }), el('p', { className: 'neben', textContent: ort }))
+    links.style.visibility = 'hidden'
+    rahmen.append(seite)
+    await Promise.race([warte(WERTE_TAG.zwischenseite), new Promise<void>((ja) => { seite.onclick = () => ja() })])
+    seite.remove()
+    links.style.visibility = ''
+  }
 
   // Vor den Übungen angemeldet: Spiele ich nach einer Pause von selbst wieder, zählt der Ton schon mit
   const nichtMehrHoeren = hoere((e) => {
@@ -190,7 +219,8 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
         if (vorrat?.id !== s.id || vorrat.teil !== teil) vorrat = { id: s.id, teil, v: lesevorrat(xml, teil) }
         const noten = leseuebung(vorrat.v, tonart.quinten, allgemein.leseNr, allgemein.lesen, zufall)
         name = 'Noten lesen'
-        ort.textContent = ''
+        grund.textContent = ''
+        fingerVon = undefined
         maleKopf()
         return kurz({ xml: noten, von: 0, bis: takteVon(noten).length - 1, art: 'warten', tempo: 60, ohneZurueck: true, sobald: (e) => void buche(a, e) })
       }
@@ -200,19 +230,22 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
       }
       const { u } = warm
       name = `Aufwärmen in ${tonartName(u.tonart)}`
-      ort.textContent = u.ausDemStueck ? wo(u.xml, u.von, u.bis, u.hand) : ''
+      grund.textContent = [u.ausDemStueck ? 'Aus deinem Stück' : '', u.hand ? (u.hand === 'rechts' ? 'rechte Hand' : 'linke Hand') : ''].filter(Boolean).join(', ')
+      fingerVon = u.ausDemStueck ? s.id : undefined
       maleKopf()
-      const wunsch: KurzeUebung = { xml: u.xml, von: u.von, bis: u.bis, art: u.art, hand: u.hand, tempo: tempoVon(stueck(s.id)!, teil) * WERTE_UEBEN.tempo.F, sobald: (e) => void buche(a, e) }
+      const wunsch: KurzeUebung = { xml: u.xml, von: u.von, bis: u.bis, art: u.art, hand: u.hand, finger: u.ausDemStueck, tempo: tempoVon(stueck(s.id)!, teil) * WERTE_UEBEN.tempo.F, sobald: (e) => void buche(a, e) }
       if (u.art !== 'ausdruck') return kurz(wunsch)
       const leiser: KurzeUebung = { ...wunsch, merkmal: 'balance', bereiche, tipp: 'linke Hand leiser' }
       // Einmal am Tag zeigt die App zuerst, wie es klingen soll
       if (!balanceVorgespielt) {
         balanceVorgespielt = true
+        grund.textContent = 'Anhören'
         const e = await kurz({ ...leiser, art: 'anhoeren', sobald: undefined })
         if (ende) return e
         lauf?.raeume()
         lauf = undefined
         if (dialog) await new Promise<void>((ja) => nachPause.push(ja))
+        grund.textContent = ''
       }
       return kurz(leiser)
     }
@@ -225,8 +258,8 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     const lang = a.art === 'durchspielen'
     // Beim Durchspielen steht der Titel über den Noten
     name = lang ? '' : s.titel
-    const zusatz = { anhoeren: ', Anhören', warten: '', mitspielen: ', Mitspielen', tempo: ', mit Metronom', ausdruck: ', Ausdruck', durchspielen: '' }[a.art]
-    ort.textContent = lang && von === 0 && bis === ids.length - 1 ? '' : wo(xml, von, bis, a.hand) + zusatz
+    grund.textContent = anlass(a, lernVon(a.stueck), lage.heute)
+    fingerVon = lang ? undefined : a.stueck
     maleKopf()
     if (lang) return amBlatt(a, xml, von, bis)
     const z = zielVon(lernVon(a.stueck), a)
@@ -236,7 +269,7 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
     const stelle = a.zweck.was === 'ausdrucksstelle' ? lernVon(a.stueck).ausdruck?.stelle : undefined
     return kurz({
       sobald: (e) => { male(z && nachDurchgang(z, e.richtig)); void buche(a, e) },
-      xml, von, bis, art: a.art as KurzeUebung['art'], hand: a.hand, melodie: s.melodie, bereiche, merkmal: stelle?.merkmal,
+      xml, von, bis, art: a.art as KurzeUebung['art'], hand: a.hand, finger: true, melodie: s.melodie, bereiche, merkmal: stelle?.merkmal,
       tipp: stelle && tipp(xml, stelle), abschnitte: grenzen(lernVon(a.stueck), ids),
       imTempo: a.imTempo, tempo: tempoVon(s, teil) * (a.anteil ?? WERTE_UEBEN.tempo.mitspielen),
     })
@@ -269,12 +302,23 @@ export async function ueben(rahmen: HTMLElement): Promise<() => void> {
 
   const laufe = async () => {
     let davor: Aufgabe | undefined
+    let bisher = ''
     while (!ende) {
       // Nach Mitternacht beginnt ein neuer Tag, aber nie mitten in einer Einheit
       const n = naechsteAufgabe(lage, { ...tag, geuebt: uhr.geuebt })
       if (!n) { void zeige(start); return }
       tag = n.tag
-      if (davor && !gleich(davor, n.aufgabe)) await warte(WERTE_TAG.luecke)
+      const a = n.aufgabe
+      const neu = a.art === 'lesen' || a.art === 'aufwaermen' ? a.art : thema(a, lernVon(a.stueck))
+      if (davor && !gleich(davor, a)) await warte(WERTE_TAG.luecke)
+      if (ende) return
+      if (a.art !== 'lesen' && a.art !== 'aufwaermen' && neu !== bisher) {
+        const xml = await notenVon(a.stueck)
+        const [von, bis] = a.takte.map((t) => takteVon(xml).findIndex((x) => x.getAttribute('id') === t)) as [number, number]
+        const warum = anlass(a, lernVon(a.stueck), lage.heute) || 'Weiter im neuen Abschnitt'
+        await zwischenseite(stueck(a.stueck)?.titel ?? '', von === 0 && bis === takteVon(xml).length - 1 ? '' : wo(xml, von, bis), warum)
+      }
+      bisher = neu
       if (ende) return
       gebucht = undefined
       const e = await uebe(n.aufgabe)

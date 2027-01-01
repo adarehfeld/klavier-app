@@ -22,7 +22,8 @@ function tempo(x: number, zahl: number, schlag: number, farbe: string): string {
 export function notenkoepfe(z: Ziel, zieltempo = 0, schlag = 48): string {
   let x = 0
   const teile = z.gruppen.map((g, i) => {
-    const breit = Math.max(BREITE[g.was], g.von * ABSTAND)
+    const mitTempo = g.was === 'stelle' && g.anteil
+    const breit = Math.max(BREITE[g.was] + (mitTempo ? 78 : 0), g.von * ABSTAND)
     const mitte = x + breit / 2
     x += breit + LUECKE
     const farbe = i === z.jetzt || g.voll === g.von ? SCHWARZ : GRAU
@@ -31,7 +32,8 @@ export function notenkoepfe(z: Ziel, zieltempo = 0, schlag = 48): string {
       return `<ellipse cx="${cx}" cy="13" rx="9.5" ry="6.8" transform="rotate(-20 ${cx} 13)" fill="${k < g.voll ? SCHWARZ : 'none'}" stroke="${farbe}" stroke-width="1.6"/>`
     }).join('')
     const schrift = i === z.jetzt ? SCHWARZ : '#6A655A'
-    const wort = g.anteil ? tempo(mitte, Math.round(zieltempo * g.anteil), schlag, schrift) : WORT[g.was] ? `<text x="${mitte}" y="48" text-anchor="middle" fill="${schrift}">${WORT[g.was]}</text>` : ''
+    const beides = () => `<text x="${mitte - 36}" y="48" text-anchor="middle" fill="${schrift}">${WORT.stelle},</text>${tempo(mitte + 46, Math.round(zieltempo * g.anteil!), schlag, schrift)}`
+    const wort = mitTempo ? beides() : g.anteil ? tempo(mitte, Math.round(zieltempo * g.anteil), schlag, schrift) : WORT[g.was] ? `<text x="${mitte}" y="48" text-anchor="middle" fill="${schrift}">${WORT[g.was]}</text>` : ''
     return koepfe + wort
   })
   const breite = x - LUECKE

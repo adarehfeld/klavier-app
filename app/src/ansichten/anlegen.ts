@@ -116,7 +116,7 @@ export async function neuesStueck(rahmen: HTMLElement): Promise<() => void> {
   return schliesse
 }
 
-/** Während das Backend arbeitet, trage ich Titel und Tempo ein. */
+/** Solange das Backend arbeitet, gibt es nichts einzustellen. Titel, Tempo und Melodie kommen danach, schon ausgefüllt. */
 export const umwandlungsstand = (id: string) => (rahmen: HTMLElement): (() => void) => {
   rahmen.classList.add('schmal')
   const satz = el('p')
@@ -127,11 +127,10 @@ export const umwandlungsstand = (id: string) => (rahmen: HTMLElement): (() => vo
   const male = () => {
     const a = stueck(id)?.anlage
     if (!a) return
-    // Sind die Noten da, kennt die App Tempo und Melodie und füllt die Felder neu
-    if (a.schritt !== schritt) { schritt = a.schritt; felder.replaceChildren(angabenfelder(stueck(id)!, (w) => aendere(id, w))) }
+    if (a.schritt !== schritt) { schritt = a.schritt; felder.replaceChildren(...(schritt === 'vergleichen' ? [angabenfelder(stueck(id)!, (w) => aendere(id, w))] : [])) }
     const fehler = a.seiten.find((p) => p.fehler)
     const bereitZumVergleich = a.schritt === 'vergleichen'
-    weiter.disabled = !bereitZumVergleich
+    weiter.hidden = !bereitZumVergleich
     nochmal.hidden = !fehler
     satz.textContent = bereitZumVergleich ? (a.seiten.length ? 'Die Noten sind da.' : '') : fehler ? `Seite ${fehler.nr}: ${fehler.fehler}` : `Wandle Seite ${Math.min(a.seiten.length, a.seiten.filter((p) => p.fertig).length + 1)} von ${a.seiten.length} um, etwa 25 Sekunden je Seite`
     satz.hidden = !satz.textContent

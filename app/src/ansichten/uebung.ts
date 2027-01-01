@@ -3,6 +3,7 @@
 import { bewerteAusdruck, lautstaerkelinie, verziert, vortrag, type Bereiche, type Merkmal, type Pedalweg } from '../kern/ausdruck'
 import { ausschnitt } from '../kern/ausschnitt'
 import { alsMs, bewerteTempo, type Gespielt } from '../kern/bewerten'
+import { ergaenzeAnfang } from '../kern/fingersatz'
 import { Folger } from '../kern/folgen'
 import type { Uebungsergebnis } from '../kern/lernen'
 import { begleitung, type Begleitton } from '../kern/mitspielen'
@@ -31,6 +32,8 @@ export interface KurzeUebung {
   imTempo?: boolean
   /** Beim Notenlesen wird nach einem Fehler nichts wiederholt */
   ohneZurueck?: boolean
+  /** Steht am Anfang kein Finger, schlägt die App einen vor */
+  finger?: boolean
   melodie?: Melodie
   /** Am Ausdruck wird immer nur ein Merkmal geübt */
   merkmal?: Merkmal
@@ -62,7 +65,9 @@ async function zeilenFuer(u: KurzeUebung, breite: number): Promise<Zeile[]> {
   const auftakt = takte[0]!.getAttribute('number') === '0' ? 1 : 0
   const { linie, jeZeile } = takte.length > 6 ? ENG : GROSS
   const umbrueche = takte.map((t) => t.getAttribute('id')!).filter((_, i) => i > auftakt && (i - auftakt) % jeZeile === 0)
-  const zeilen = await setze(ausschnitt(u.xml, u.von, u.bis), { breite, linie, umbrueche })
+  const noten = ausschnitt(u.xml, u.von, u.bis)
+  const vorschlaege = u.finger ? ergaenzeAnfang(noten, u.xml, u.von, u.bis) : undefined
+  const zeilen = await setze(noten, { breite, linie, umbrueche, vorschlaege })
   letzte = { xml: u.xml, von: u.von, bis: u.bis, breite, zeilen }
   return zeilen
 }

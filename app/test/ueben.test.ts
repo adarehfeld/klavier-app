@@ -473,7 +473,7 @@ describe('Ziel und Heft', () => {
     let l = beginneStueck(einteilung(1))
     expect(bild(l)).toEqual(['noten 0/1', 'tempo0.6 0/1', 'tempo0.8 0/1', 'tempo1 0/1'])
     l = weiter(l, [gut, gut, schlecht('t3')])
-    expect(bild(l)).toEqual(['noten 1/1', 'stelle 0/2', 'tempo0.6 0/2', 'tempo0.8 0/1', 'tempo1 0/1'])
+    expect(bild(l)).toEqual(['noten 1/1', 'stelle0.6 0/2', 'tempo0.6 0/2', 'tempo0.8 0/1', 'tempo1 0/1'])
     l = weiter(l, mal(4))
     expect(bild(l)).toEqual(['noten 1/1', 'tempo0.6 2/2', 'tempo0.8 0/1', 'tempo1 0/1'])
   })
