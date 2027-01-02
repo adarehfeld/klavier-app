@@ -87,6 +87,9 @@ def finde_vorzeichen(schwarz: np.ndarray, s: Notensystem, von: float, bis: float
             if weich.shape[0] < bild.shape[0] or weich.shape[1] < bild.shape[1]:
                 continue
             r = cv2.matchTemplate(weich, bild, cv2.TM_CCOEFF_NORMED)
+            # Auf leerem Papier ist die Ähnlichkeit 0 durch 0. Auf Intel kommt dabei 1,0 heraus, auf dem Mac 0.
+            gedruckt = cv2.matchTemplate(weich, np.ones_like(bild), cv2.TM_CCORR)
+            r[gedruckt < 0.5 * bild.sum()] = 0
             for y, x in zip(*np.where(r > AEHNLICH[art])):
                 hoehe = (unten - (y + null)) / (u / 2)
                 if abs(hoehe - round(hoehe)) < 0.4 and von <= x + links + rand <= bis:
