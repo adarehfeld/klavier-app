@@ -24,6 +24,8 @@ export interface Tag {
   plan: Planteil[]
   repertoire: string[]
   gespielt: string[]
+  /** Stücke, an denen ich heute wirklich geübt habe */
+  gemacht?: string[]
   /** Wie oft ein Repertoirestück heute abgebrochen wurde */
   abgebrochen?: Record<string, number>
   runde: number
@@ -41,6 +43,8 @@ interface Frei {
   abschnitt?: string
   versuche: Record<string, number>
   erledigt?: boolean
+  /** Das neue Stück kam heute noch gar nicht dran und geht deshalb allem anderen vor */
+  neuZuerst?: boolean
 }
 export type Aufgabe = StueckAufgabe | { art: 'lesen' } | { art: 'aufwaermen' }
 
@@ -72,13 +76,27 @@ export function planeTag(l: Lage): Tag {
   let bis = 0
   return {
     datum: l.heute, geuebt: 0, plan: teile.map(([teil, s]) => ({ teil, bis: (bis += s) })),
-    repertoire: repertoire.map((s) => s.id), gespielt: [], runde: 0, voll: false,
+    repertoire: repertoire.map((s) => s.id), gespielt: [], gemacht: [], runde: 0, voll: false,
   }
 }
 
 const repertoireAufgabe = (s: StueckLage): StueckAufgabe => ({
   art: 'durchspielen', stueck: s.id, takte: s.stellen[(s.lern.repertoire?.stelle ?? 0) % s.stellen.length]!.takte, anteil: 1, zweck: { was: 'repertoire' },
 })
+
+/** Ist dieser Teil des Plans wirklich geübt? Dass die Zeit um ist, reicht nicht: Vielleicht ging sie für etwas anderes drauf. */
+export function istErledigt(l: Lage, tag: Tag, p: Planteil): boolean {
+  if (tag.geuebt < p.bis) return false
+  const geuebt = (id: string) => !!tag.gemacht?.includes(id)
+  switch (p.teil) {
+    case 'lesen':
+    case 'aufwaermen': return true
+    case 'repertoire': return tag.repertoire.every((id) => tag.gespielt.includes(id) || geuebt(id))
+    case 'testen': return (l.reifend ?? []).every((s) => geuebt(s.id) || fuerHeuteFertig(s.lern, l.heute))
+    case 'neues': return !l.aktuell || geuebt(l.aktuell.id)
+    case 'amStueck': return tag.runde > 0
+  }
+}
 
 /** Nächste Aufgabe. Wird nur zwischen zwei Durchgängen gefragt, deshalb bricht nie etwas mittendrin ab. */
 export function naechsteAufgabe(l: Lage, alt: Tag): { aufgabe: Aufgabe; tag: Tag } | undefined {
@@ -132,6 +150,11 @@ const themaVon = (l: Lage) => (l.aktuell ? aktuellerAbschnitt(l.aktuell.lern)?.t
 function frei(l: Lage, tag: Tag, alle: StueckLage[]): { aufgabe: Aufgabe; tag: Tag } | undefined {
   const beginne = (punkt: number) => { tag.frei = { punkt, seit: tag.geuebt, versuche: {}, abschnitt: themaVon(l) } }
   if (!tag.frei) beginne(0)
+  // Die 15 Minuten gingen ganz für anderes drauf: Jetzt ist zuerst das neue Stück dran
+  if (l.aktuell && l.reifend?.length && !tag.frei!.neuZuerst && !tag.gemacht?.includes(l.aktuell.id) && naechsterSchritt(l.aktuell.lern, l.aktuell.id, l.heute)) {
+    beginne(1)
+    tag.frei!.neuZuerst = true
+  }
   // Zweimal herum reicht, um sicher etwas zu finden
   for (let k = 0; k < 8; k++) {
     const f = tag.frei!
@@ -140,7 +163,7 @@ function frei(l: Lage, tag: Tag, alle: StueckLage[]): { aufgabe: Aufgabe; tag: T
         if ((f.versuche[`${s.id}:${t.takt}`] ?? 0) < W.sofortVersuche) return { aufgabe: fehlertaktAufgabe(s.lern, s.id, t.takt), tag }
       }
     }
-    if (f.punkt === 1 && tag.geuebt - f.seit < T.freiAmAbschnitt) { const a = pruefung(l); if (a) return { aufgabe: a, tag } }
+    if (f.punkt === 1 && !f.neuZuerst && tag.geuebt - f.seit < T.freiAmAbschnitt) { const a = pruefung(l); if (a) return { aufgabe: a, tag } }
     if (f.punkt === 1 && l.aktuell && !f.erledigt && tag.geuebt - f.seit < T.freiAmAbschnitt && themaVon(l) === f.abschnitt) {
       const a = naechsterSchritt(l.aktuell.lern, l.aktuell.id, l.heute)
       if (a) return { aufgabe: a, tag }
@@ -165,6 +188,7 @@ export function verbucheTag(alt: Tag, a: Aufgabe, e: Uebungsergebnis, lern?: Ler
   const tag = structuredClone(alt)
   if (a.art === 'lesen' || a.art === 'aufwaermen') return tag
   const z = a.zweck
+  tag.gemacht = [...new Set([...tag.gemacht ?? [], a.stueck])]
   if (z.was === 'fehlertakt') {
     if (tag.sofort?.takte.includes(z.takt)) {
       tag.sofort.versuche++

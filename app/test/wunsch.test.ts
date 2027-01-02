@@ -7,7 +7,7 @@ import { Folger } from '../src/kern/folgen'
 import { beginneStueck, fuerHeuteFertig, naechsterSchritt, neuerTag, plusTage, reif, verbuche, type Lernstand, type Uebungsergebnis } from '../src/kern/lernen'
 import { setzeUebung, stufeUeber } from '../src/kern/setzer'
 import { baueSpielplan, pausenIn } from '../src/kern/spielplan'
-import { naechsteAufgabe, planeTag, type Lage } from '../src/kern/tagesplan'
+import { istErledigt, naechsteAufgabe, planeTag, verbucheTag, type Lage, type Tag } from '../src/kern/tagesplan'
 import { ausErgebnis } from '../src/kern/urteil'
 import { Warten } from '../src/kern/warten'
 import { lade } from './hilfe'
@@ -214,5 +214,27 @@ describe('Kasten auf Pausen', () => {
     expect(pausenIn(xml, baueSpielplan(xml, { hand: 'rechts' }), 'rechts').map((p) => p.zeit)).toEqual([48, 144])
     expect(pausenIn(xml, baueSpielplan(xml, { hand: 'links' }), 'links').map((p) => p.zeit)).toEqual([96, 192])
     expect(pausenIn(xml, baueSpielplan(xml)).every((p) => p.ids.every(Boolean))).toBe(true)
+  })
+})
+
+describe('Häkchen im Tagesplan', () => {
+  const lernAlt = () => { const l = beginneStueck([{ teil: '', takte: ['a1', 'a2'] }]); l.abschnitte[0]!.schritt = 'I'; l.abschnitte[0]!.tag = plusTage(H, -1); return l }
+  const lage = (): Lage => ({ heute: H, aktuell: { id: 'neu', lern: beginneStueck([{ teil: '', takte: ['n1', 'n2'] }]), stellen: [] }, reifend: [{ id: 'alt', lern: { ...lernAlt(), fehlertakte: [{ takt: 'a1', schwere: 1, serie: 0 } as never] }, stellen: [] }], fertig: [] })
+  const haken = (l: Lage, t: Tag) => t.plan.filter((p) => istErledigt(l, t, p)).map((p) => p.teil)
+  it('gibt es nur für das, was ich wirklich geübt habe', () => {
+    const l = lage()
+    const t: Tag = { ...planeTag(l), geuebt: 1000, voll: true, gemacht: ['alt'] }
+    expect(haken(l, t)).toEqual(['lesen', 'aufwaermen', 'testen'])
+    // Die Zeit ging für anderes drauf: „Weiter“ führt zuerst zum neuen Stück, nicht zu alten Fehlertakten
+    const n = naechsteAufgabe(l, t)!
+    expect(n.aufgabe).toMatchObject({ stueck: 'neu', art: 'anhoeren' })
+    const danach = verbucheTag(n.tag, n.aufgabe, { richtig: true, fehler: [] })
+    expect(haken(l, danach)).toEqual(['lesen', 'aufwaermen', 'testen', 'neues'])
+    // und bleibt dort, bis der Abschnitt dran war
+    expect(naechsteAufgabe(l, { ...danach, geuebt: 1060 })!.aufgabe).toMatchObject({ stueck: 'neu' })
+  })
+  it('kommt auch bei geübtem Stück erst, wenn die Zeit dafür um ist', () => {
+    const l = lage()
+    expect(haken(l, { ...planeTag(l), geuebt: 400, gemacht: ['alt', 'neu'] })).toEqual(['lesen', 'aufwaermen'])
   })
 })

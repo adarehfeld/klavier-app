@@ -1,7 +1,7 @@
 import { heute, ladeLage, ladeTag, notenVon } from '../fortschritt'
 import { aktuellerAbschnitt, istLetzterAbschnitt, naechsterSchritt } from '../kern/lernen'
 import { takteVon } from '../kern/partitur'
-import { zeitText, type Lage, type Planteil, type Tag } from '../kern/tagesplan'
+import { istErledigt, zeitText, type Lage, type Planteil, type Tag } from '../kern/tagesplan'
 import { WERTE_TAG, ZIEL } from '../kern/werte'
 import { weckeKlang } from '../klang'
 import { pianoDa, verbindePiano } from '../klavier'
@@ -39,8 +39,9 @@ async function inhalt(l: Lage, tag: Tag): Promise<HTMLElement> {
   const liste = el('ol')
   let von = 0
   for (const p of tag.plan) {
-    const fertig = tag.geuebt >= p.bis
-    const minuten = Math.max(1, Math.round((p.bis - Math.max(von, tag.geuebt)) / 60))
+    const fertig = istErledigt(l, tag, p)
+    // Ist die Zeit um, aber nichts davon geübt, steht die ganze Dauer da
+    const minuten = Math.max(1, Math.round((p.bis - (tag.geuebt >= p.bis ? von : Math.max(von, tag.geuebt))) / 60))
     liste.append(el('li', {}, el('span', { textContent: await beschrifte(l, tag, p) }), el('span', { className: 'punkte' }), el('span', { textContent: fertig ? '✓' : `${minuten} min` })))
     von = p.bis
   }
