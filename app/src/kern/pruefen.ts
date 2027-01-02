@@ -36,7 +36,7 @@ export function pruefe(xml: Document): Map<string, string[]> {
     return je
   })
   takte.forEach((t, i) => {
-    const { soll, schlagwert, quinten } = u.get(t)!
+    const { soll, schlagwert, quinten, vorzeichen } = u.get(t)!
     const je = laengen[i]!
     const gleich = new Set(je.values()).size === 1
     const kurz = gleich && [...je.values()][0]! < soll
@@ -49,7 +49,7 @@ export function pruefe(xml: Document): Map<string, string[]> {
     for (const n of kinder(t, 'note')) {
       if (istPause(n)) continue
       const p = kind(n, 'pitch')
-      if (p && ungewoehnlich(quinten, text(p, 'step') ?? 'C', zahl(p, 'alter'))) melde(t, 'Ungewöhnliches Vorzeichen')
+      if (p && zahl(p, 'alter') !== (vorzeichen[text(p, 'step') ?? 'C'] ?? 0) && ungewoehnlich(quinten, text(p, 'step') ?? 'C', zahl(p, 'alter'))) melde(t, 'Ungewöhnliches Vorzeichen')
     }
   })
   return hinweise

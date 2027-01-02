@@ -19,6 +19,7 @@ from .kopf import entferne_tempo, finde_koepfe, trage_koepfe_ein
 from .notenorte import ordne_zu
 from .pruefung import pruefe
 from .takte import TaktKasten, finde_takte
+from .tonart import berichtige_tonart
 from .zeichen import ZiffernLeser, entferne, entferne_kleine, finde_zeichen, tinte
 
 HOMR_LINIENABSTAND = 14.5  # so groß sind die Noten bei 200 dpi
@@ -74,6 +75,7 @@ def erkenne(grau: np.ndarray, leser: ZiffernLeser, ziffern_entfernen: bool = Tru
     koepfe = [seite.to_input_image(n.center) for n in seite.notes]
     koepfe = [(x * faktor, y * faktor) for x, y in koepfe]
     zuordnung = ordne_zu(baum, systeme, koepfe, faktor)
+    unsicher = berichtige_tonart(baum, tinte(grau), systeme, zuordnung.orte)
     berichtige_verzierungen(baum, systeme, zacken, zuordnung.orte)
     offen = trage_ein(zuordnung.orte, systeme, ziffern)
     trage_fermaten_ein(baum, systeme, fermaten, zuordnung.orte)
@@ -81,6 +83,8 @@ def erkenne(grau: np.ndarray, leser: ZiffernLeser, ziffern_entfernen: bool = Tru
     trage_ausdruck_ein(baum, systeme, ausdruck, zuordnung.orte)
     takte = finde_takte(tinte(grau), systeme, zuordnung.orte)
     hinweise = pruefe(baum)
+    for nr, saetze in unsicher.items():
+        hinweise.setdefault(nr, []).extend(saetze)
     for nr, zahl in zuordnung.ohne_kopf.items():
         hinweise.setdefault(nr, []).append(f"{zahl} Noten passen nicht zum Bild")
     for z in offen:

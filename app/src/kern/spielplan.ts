@@ -184,7 +184,7 @@ export function baueSpielplan(xml: Document, wunsch: { von?: number; bis?: numbe
             sch.erlaubt.push(...vorschlaege)
             for (const k of no ? kinder(no, 'ornaments').flatMap((o) => [...o.children]) : []) {
               const art = ZIERART[k.tagName]
-              const nachbar = (um: number) => midi(stufeUeber(tonhoeheVon(n), um, u.get(takt)!.quinten))
+              const nachbar = (um: number) => midi(stufeUeber(tonhoeheVon(n), um, u.get(takt)!.vorzeichen))
               if (art) (sch.zier ??= []).push({ art, hoehe: h, toene: art === 'mordent' ? [nachbar(-1)] : art === 'doppelschlag' ? [nachbar(1), nachbar(-1)] : [nachbar(1)] })
             }
             // Bei einem Akkord gehört der Vorschlag nur zu einem Ton

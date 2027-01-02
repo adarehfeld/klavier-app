@@ -63,12 +63,31 @@ export function vergibKennungen(xml: Document): void {
   }
 }
 
-export interface Umstaende { quinten: number; schlaege: number; schlagwert: number; soll: number; schluessel: Record<string, string> }
+/** Vorzeichen am Zeilenanfang: Ton -> -1 oder 1, in der gedruckten Reihenfolge. Auch unübliche wie ein einzelnes as (Bartók). */
+export type Vorzeichen = Record<string, number>
+const QUINTEN = 'FCGDAEB'
+export const ausQuinten = (n: number): Vorzeichen =>
+  Object.fromEntries((n > 0 ? [...QUINTEN].slice(0, n) : [...QUINTEN].reverse().slice(0, -n)).map((t) => [t, Math.sign(n)]))
+const summe = (v: Vorzeichen) => Object.values(v).reduce((a, b) => a + b, 0)
+export const gleicheVorzeichen = (a: Vorzeichen, b: Vorzeichen): boolean =>
+  Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((t) => a[t] === b[t])
+export function liesTonart(key: Element): Vorzeichen {
+  if (kind(key, 'fifths')) return ausQuinten(zahl(key, 'fifths'))
+  const werte = kinder(key, 'key-alter').map((a) => Number(a.textContent))
+  return Object.fromEntries(kinder(key, 'key-step').map((s, i) => [s.textContent!.trim(), werte[i] ?? 0]))
+}
+export function schreibTonart(xml: Document, v: Vorzeichen): Element {
+  const n = summe(v)
+  return neu(xml, 'key', gleicheVorzeichen(ausQuinten(n), v) ? [neu(xml, 'fifths', n)] : Object.entries(v).flatMap(([t, a]) => [neu(xml, 'key-step', t), neu(xml, 'key-alter', a)]))
+}
+
+/** `quinten` ist bei unüblichen Vorzeichen nur die nächstliegende übliche Tonart, für Aufwärmübungen. Für Töne zählt `vorzeichen`. */
+export interface Umstaende { quinten: number; vorzeichen: Vorzeichen; schlaege: number; schlagwert: number; soll: number; schluessel: Record<string, string> }
 
 /** Tonart, Taktart und Schlüssel am Anfang jedes Takts. */
 export function umstaende(xml: Document): Map<Element, Umstaende> {
   const ergebnis = new Map<Element, Umstaende>()
-  let u: Umstaende = { quinten: 0, schlaege: 4, schlagwert: 4, soll: 4 * VIERTEL, schluessel: { 1: 'G2', 2: 'F4' } }
+  let u: Umstaende = { quinten: 0, vorzeichen: {}, schlaege: 4, schlagwert: 4, soll: 4 * VIERTEL, schluessel: { 1: 'G2', 2: 'F4' } }
   for (const takt of takteVon(xml)) {
     let begonnen = false
     let danach = u
@@ -77,7 +96,7 @@ export function umstaende(xml: Document): Map<Element, Umstaende> {
       if (e.tagName !== 'attributes') continue
       const v = { ...danach, schluessel: { ...danach.schluessel } }
       const key = kind(e, 'key')
-      if (key) v.quinten = zahl(key, 'fifths')
+      if (key) { v.vorzeichen = liesTonart(key); v.quinten = summe(v.vorzeichen) }
       const time = kind(e, 'time')
       if (time && text(time, 'beats')) {
         v.schlaege = (text(time, 'beats') ?? '4').split('+').reduce((a, b) => a + Number(b), 0)

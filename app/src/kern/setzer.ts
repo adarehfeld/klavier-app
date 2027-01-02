@@ -1,6 +1,6 @@
 /** Setzt kleine eigene Übungen als Noten: eine Liste von Takten, jede Hand mit einer Stimme. */
 
-import { kind, liesXml, teileVon, text, takteVon, umstaende, vergibKennungen, zerlege, istPause } from './partitur'
+import { kind, liesXml, teileVon, text, takteVon, umstaende, vergibKennungen, zerlege, istPause, type Vorzeichen } from './partitur'
 import type { Hand } from './spielplan'
 
 export interface Tonhoehe { step: string; alter: number; oktave: number }
@@ -13,10 +13,10 @@ const GRUND = [0, 2, 4, 5, 7, 9, 11]
 const ORDNUNG = 'FCGDAEB'
 export const midi = (t: Tonhoehe): number => 12 * (t.oktave + 1) + GRUND[STUFEN.indexOf(t.step)]! + t.alter
 /** Vorzeichen, das die Tonart einem Ton gibt */
-export const tonartZeichen = (step: string, quinten: number): number =>
-  quinten > 0 ? (ORDNUNG.indexOf(step) < quinten ? 1 : 0) : ORDNUNG.indexOf(step) >= 7 + quinten ? -1 : 0
+export const tonartZeichen = (step: string, quinten: number | Vorzeichen): number =>
+  typeof quinten !== 'number' ? quinten[step] ?? 0 : quinten > 0 ? (ORDNUNG.indexOf(step) < quinten ? 1 : 0) : ORDNUNG.indexOf(step) >= 7 + quinten ? -1 : 0
 /** Leitereigener Ton, `n` Stufen über dem Ausgangston */
-export function stufeUeber(t: Tonhoehe, n: number, quinten: number): Tonhoehe {
+export function stufeUeber(t: Tonhoehe, n: number, quinten: number | Vorzeichen): Tonhoehe {
   const i = STUFEN.indexOf(t.step) + n
   const step = STUFEN[((i % 7) + 7) % 7]!
   return { step, alter: tonartZeichen(step, quinten), oktave: t.oktave + Math.floor(i / 7) }

@@ -15,7 +15,7 @@ const LINIE_GROSS = 2.4
 const LINIE_VERGLEICH = 1.35
 const RUECKGAENGIG_BIS = 100
 
-type Reiter = 'Fingersatz' | 'Noten' | 'Zeichen'
+type Reiter = 'Fingersatz' | 'Noten' | 'Tonart' | 'Zeichen'
 type Spanne = 'bogen' | 'crescendo' | 'diminuendo' | 'pedal'
 
 export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rahmen: HTMLElement): Promise<void | (() => void)> => {
@@ -58,12 +58,8 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
     for (const [t, saetze] of Object.entries(ausBild)) if (nachKennung(xml, t)) h.set(t, [...(h.get(t) ?? []), ...saetze])
     return h
   }
-  /** Auffällige Zeilen zuerst, dann der Rest in Reihenfolge */
-  const reihenfolge = () => {
-    const h = auffaellig()
-    const wert = (i: number) => (gezeichnet(i)?.takte.some((t) => h.has(t.id)) ? 0 : 1)
-    return henle.map((_, i) => i).filter((i) => zeilenAnfaenge()[i]).sort((a, b) => wert(a) - wert(b) || a - b)
-  }
+  /** Immer von vorn nach hinten, sonst lassen sich die grauen Finger nicht prüfen. Auffälliges ist nur markiert. */
+  const reihenfolge = () => henle.map((_, i) => i).filter((i) => zeilenAnfaenge()[i])
   const nummer = (id: string) => {
     const i = takteVon(xml).findIndex((t) => t.getAttribute('id') === id)
     const teil = teileVon(xml).find((t) => i >= t.von && i <= t.bis)?.name
@@ -194,7 +190,7 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
   // Knöpfe ----------------------------------------------------------------------
   const maleWerkzeuge = () => {
     zurueckKnopf.disabled = !verlauf.length
-    reiterzeile.replaceChildren(...(['Fingersatz', 'Noten', 'Zeichen'] as Reiter[]).map((r) => knopf(r, () => {
+    reiterzeile.replaceChildren(...(['Fingersatz', 'Noten', 'Tonart', 'Zeichen'] as Reiter[]).map((r) => knopf(r, () => {
       reiter = r
       wartet = undefined
       meldung.textContent = ''
@@ -218,6 +214,15 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
         reihe(k('Höher', (w) => B.verschiebe(xml, w, 1)), k('Tiefer', (w) => B.verschiebe(xml, w, -1)), k('Kreuz', (w) => B.setzeVorzeichen(xml, w, 1)), k('Auflösen', (w) => B.setzeVorzeichen(xml, w, 0)), k('B', (w) => B.setzeVorzeichen(xml, w, -1))),
         reihe(...([['Ganze', 'whole'], ['Halbe', 'half'], ['Viertel', 'quarter'], ['Achtel', 'eighth'], ['16tel', '16th']] as const).map(([t, w]) => k(t, (n) => B.setzeNotenwert(xml, n, w), typ === w)), k('Punkt', (w) => B.punkt(xml, w), !!note?.getElementsByTagName('dot').length), k('Triole', (w) => B.triole(xml, w), !!note?.getElementsByTagName('time-modification').length)),
         reihe(k(note && istPause(note) ? 'Ton statt Pause' : 'Ton dazu', (w) => B.tonDazu(xml, w)), k('Note dahinter', (w) => B.noteDahinter(xml, w)), k('Zweite Stimme', (w) => B.zweiteStimme(xml, w)), k('Löschen', (w) => B.loesche(xml, w) ?? '')),
+      )
+    } else if (reiter === 'Tonart') {
+      const takt = note && taktVon(note)
+      // Ohne gewählte Note gilt es für die Zeile, die gerade zu sehen ist
+      const hier = () => takt?.getAttribute('id') ?? (vergleich ? zeilenAnfaenge()[jetzt] : undefined) ?? takteVon(xml)[0]!.getAttribute('id')!
+      const t = (name: string, wunsch: B.Tonartwunsch) => knopf(name, () => tue(() => B.aendereTonart(xml, hier(), wunsch)))
+      werkzeuge.replaceChildren(
+        reihe(t('B dazu', 'b'), t('Kreuz dazu', 'kreuz'), t('Letztes weg', 'weg')),
+        reihe(t('Letztes höher', 'hoeher'), t('Letztes tiefer', 'tiefer'), k('Neue Tonart ab hier', (w) => B.tonartwechsel(xml, w), !!takt && B.hatTonartwechsel(takt))),
       )
     } else {
       const takt = note && taktVon(note)
@@ -258,6 +263,9 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
   }
   const schluss = async () => {
     await kette.catch(() => {})
+    const vorher = schreibXml(xml)
+    B.raeumeTonarten(xml)
+    if (schreibXml(xml) !== vorher) await aendere(id, {}, { [`noten:${id}`]: schreibXml(xml) })
     const s = stueck(id)
     if (!s?.anlage) { void zeige(notenblatt(id, bibliothek)); return }
     // Fertig angelegt: ab jetzt gehört das Stück zur Liste

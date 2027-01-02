@@ -17,6 +17,7 @@ from erkennung.notenorte import NotenOrt, ordne_zu
 from erkennung.pruefung import pruefe
 from erkennung.zeichen import Fermate, Notensystem, Zickzack, Ziffern, entferne_kleine, finde_systeme, tinte
 from erkennung.takte import finde_takte
+from erkennung.tonart import _vorlagen, aus_quinten, berichtige_tonart
 
 SYSTEME = [Notensystem(0, 1000, 100, 140, 10), Notensystem(0, 1000, 300, 340, 10)]
 
@@ -72,6 +73,53 @@ class Ausdruck(unittest.TestCase):
         # Ein „Ped.“ ohne Ende zählt nicht
         baum = stueck(note("E4", 1) + note("G4", 1) + note("B4", 1), note("G2", 3, 2))
         self.assertEqual(trage_ausdruck_ein(baum, SYSTEME, z[1:2], ordne_zu(baum, SYSTEME, KOEPFE, 1).orte), 0)
+
+
+class Tonart(unittest.TestCase):
+    """homr liest zwei ♭, gedruckt ist ein einzelnes as (Bartók BB 105,10)"""
+
+    U = 26
+
+    def _seite(self, art: str, hoehen: tuple[int, int]) -> tuple[np.ndarray, list[Notensystem]]:
+        u, bild, systeme = self.U, np.zeros((1000, 1500), np.uint8), []
+        vorlage = next(Path(__file__).parent.parent.glob(f"erkennung/muster/{art}-leipzig.png"))
+        zeichen = (cv2.resize(255 - cv2.imread(str(vorlage), 0), None, fx=u / 50, fy=u / 50, interpolation=cv2.INTER_AREA) > 128).astype(np.uint8)
+        for oben, hoehe in zip((200, 600), hoehen):
+            for n in range(5):
+                cv2.line(bild, (100, oben + n * u), (1400, oben + n * u), 1, 3)
+            s = Notensystem(100, 1400, oben, oben + 4 * u, u)
+            y, x = round(s.unten - hoehe * u / 2 - 100 * u / 50), int(100 + 4.6 * u)
+            bild[y : y + zeichen.shape[0], x : x + zeichen.shape[1]] |= zeichen
+            systeme.append(s)
+        return bild, systeme
+
+    def _stueck(self) -> ET.ElementTree:
+        es = "<pitch><step>E</step><alter>-1</alter><octave>3</octave></pitch>"
+        e = "<pitch><step>E</step><octave>4</octave></pitch>"
+        baum = stueck(note("A4", 1) + f"<note>{e}<duration>1</duration><type>quarter</type><accidental>natural</accidental><staff>1</staff></note>" + note("A4", 1), f"<note>{es}<duration>3</duration><type>half</type><staff>2</staff></note>")
+        ET.SubElement(key := ET.Element("key"), "fifths").text = "-2"
+        baum.find(".//attributes").insert(1, key)
+        return baum
+
+    def test_einzelnes_as(self) -> None:
+        # as steht rechts im zweiten Zwischenraum, links auf der obersten Linie
+        baum = self._stueck()
+        self.assertEqual(berichtige_tonart(baum, *self._seite("be", (3, 8)), []), {})
+        key = baum.find(".//key")
+        self.assertEqual([(k.tag, k.text) for k in key], [("key-step", "A"), ("key-alter", "-1")])
+        self.assertEqual([(p.findtext("step"), p.findtext("alter")) for p in baum.iter("pitch")], [("A", "-1"), ("E", None), ("A", "-1"), ("E", None)])
+        self.assertEqual(list(baum.iter("accidental")), [])
+
+    def test_ueblich_und_unsicher(self) -> None:
+        baum = self._stueck()
+        berichtige_tonart(baum, *self._seite("be", (4, 2)), [])
+        self.assertEqual(baum.findtext(".//key/fifths"), "-1")
+        # Beide Hände zeigen Verschiedenes: nichts ändern, aber darauf hinweisen
+        baum = self._stueck()
+        self.assertEqual(berichtige_tonart(baum, *self._seite("be", (4, 8)), []), {1: ["Tonart unsicher"]})
+        self.assertEqual(baum.findtext(".//key/fifths"), "-2")
+        self.assertEqual(aus_quinten(-2), {"E": -1, "B": -1})
+        self.assertEqual(set(_vorlagen(20)), {"be", "kreuz", "aufloesung"})
 
 
 class Zuordnen(unittest.TestCase):

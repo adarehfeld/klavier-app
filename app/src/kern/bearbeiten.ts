@@ -1,6 +1,6 @@
 /** Alle Änderungen von Hand, direkt im MusicXML. Jede Funktion wirft einen Satz, wenn es nicht geht. */
 
-import { benenneTeile, ende, entferneLeere, fuegeEin, gruppe, istPause, kind, kinder, nachKennung, neu, notations, numeriere, setzeKind, setzeZusammen, system, takteVon, taktVon, text, umstaende, vergibKennungen, VIERTEL, WERTE, zahl, zerlege, type Ereignis, type Stimme, type Zerlegt } from './partitur'
+import { benenneTeile, ende, entferneLeere, fuegeEin, gruppe, istPause, kind, kinder, nachKennung, neu, notations, numeriere, setzeKind, setzeZusammen, system, takteVon, taktVon, text, umstaende, vergibKennungen, VIERTEL, WERTE, zahl, zerlege, gleicheVorzeichen, liesTonart, schreibTonart, type Ereignis, type Stimme, type Vorzeichen, type Zerlegt } from './partitur'
 
 const STUFEN = ['C', 'D', 'E', 'F', 'G', 'A', 'B']
 const KREUZE = ['F', 'C', 'G', 'D', 'A', 'E', 'B']
@@ -48,10 +48,7 @@ export function hoehe(note: Element): number {
   const p = kind(note, 'pitch')
   return (zahl(p, 'octave', 4) + 1) * 12 + ([0, 2, 4, 5, 7, 9, 11][STUFEN.indexOf(text(p, 'step') ?? 'C')] ?? 0) + zahl(p, 'alter')
 }
-const ausTonart = (quinten: number, step: string) => {
-  const i = KREUZE.indexOf(step)
-  return quinten > 0 && i < quinten ? 1 : quinten < 0 && 6 - i < -quinten ? -1 : 0
-}
+const ausTonart = (v: Vorzeichen, step: string) => v[step] ?? 0
 function setzeTon(note: Element, step: string, alter: number, oktave: number): void {
   const xml = note.ownerDocument
   kind(note, 'pitch')?.remove()
@@ -59,8 +56,8 @@ function setzeTon(note: Element, step: string, alter: number, oktave: number): v
 }
 
 /** Welches Vorzeichen gilt im Takt gerade für diese Linie? */
-function geltend(takt: Element, quinten: number, note: Element, step: string, oktave: string): number {
-  let alter = ausTonart(quinten, step)
+function geltend(takt: Element, vorzeichen: Vorzeichen, note: Element, step: string, oktave: string): number {
+  let alter = ausTonart(vorzeichen, step)
   const alle = zerlege(takt).stimmen.flatMap((s) => s.ereignisse).sort((a, b) => a.start - b.start)
   for (const e of alle) {
     if (e.noten.includes(note)) break
@@ -81,7 +78,7 @@ export function verschiebe(xml: Document, id: string, richtung: 1 | -1): void {
   const oktave = Math.floor(i / 7)
   if (oktave < 0 || oktave > 8) return
   loeseHaltebogen(note)
-  setzeTon(note, step, geltend(takt, umstaende(xml).get(takt)!.quinten, note, step, String(oktave)), oktave)
+  setzeTon(note, step, geltend(takt, umstaende(xml).get(takt)!.vorzeichen, note, step, String(oktave)), oktave)
   schreibeVorzeichen(xml, takt, note)
 }
 
@@ -96,7 +93,7 @@ export function setzeVorzeichen(xml: Document, id: string, alter: -1 | 0 | 1): v
 
 /** Schreibt genau die Vorzeichen, die man im Druck sieht. Zusätzliche Warnvorzeichen anderer Noten bleiben. */
 function schreibeVorzeichen(xml: Document, takt: Element, geaendert?: Element): void {
-  const { quinten } = umstaende(xml).get(takt)!
+  const { vorzeichen } = umstaende(xml).get(takt)!
   const stand = new Map<string, number>()
   const alle = zerlege(takt).stimmen.flatMap((s) => s.ereignisse).sort((a, b) => a.start - b.start || a.dauer - b.dauer)
   for (const n of alle.flatMap((e) => e.noten)) {
@@ -105,13 +102,126 @@ function schreibeVorzeichen(xml: Document, takt: Element, geaendert?: Element): 
     const step = text(p, 'step')!
     const linie = `${system(n)}${step}${text(p, 'octave')}`
     const alter = zahl(p, 'alter')
-    const gilt = stand.get(linie) ?? ausTonart(quinten, step)
+    const gilt = stand.get(linie) ?? ausTonart(vorzeichen, step)
     const gehalten = kinder(n, 'tie').some((t) => t.getAttribute('type') === 'stop')
     if (alter !== gilt && !gehalten) setzeKind(n, 'accidental', { '-2': 'flat-flat', '-1': 'flat', 0: 'natural', 1: 'sharp', 2: 'double-sharp' }[alter] ?? 'natural')
     else if (n === geaendert) setzeKind(n, 'accidental')
     if (!gehalten) stand.set(linie, alter)
   }
 }
+
+// Tonart ------------------------------------------------------------------------
+
+export type Tonartwunsch = 'b' | 'kreuz' | 'weg' | 'hoeher' | 'tiefer'
+
+const keyVon = (takt: Element) => kinder(takt, 'attributes').map((a) => kind(a, 'key')).find((k) => k)
+function setzeTonart(takt: Element, v?: Vorzeichen): void {
+  const xml = takt.ownerDocument
+  for (const a of kinder(takt, 'attributes')) {
+    kind(a, 'key')?.remove()
+    if (!a.children.length) a.remove()
+  }
+  if (!v) return
+  let a = kind(takt, 'attributes')
+  if (!a || [...takt.children].indexOf(a) > [...takt.children].findIndex((e) => e.tagName === 'note')) {
+    a = neu(xml, 'attributes')
+    const print = kinder(takt, 'print').at(-1)
+    if (print) print.after(a); else takt.prepend(a)
+  }
+  const key = schreibTonart(xml, v)
+  const teilung = kind(a, 'divisions')
+  if (teilung) teilung.after(key); else a.prepend(key)
+}
+
+/** Ändert die Tonart von diesem Takt an bis zum nächsten Wechsel oder Stückende. Noten ohne eigenes Vorzeichen folgen ihr. */
+function stimmeUm(xml: Document, von: number, wird: Vorzeichen): void {
+  const takte = takteVon(xml)
+  const war = umstaende(xml).get(takte[von]!)!.vorzeichen
+  let bis = takte.findIndex((t, i) => i > von && (keyVon(t) || t.hasAttribute('teil')))
+  if (bis < 0) bis = takte.length
+  const danach = takte[bis]
+  if (danach && !keyVon(danach)) setzeTonart(danach, war)
+  setzeTonart(takte[von]!, wird)
+  const klingt = new Map<string, number>() // zuletzt auf dieser Linie, für gehaltene Töne
+  for (const takt of takte.slice(von, bis)) {
+    const alt = new Map<string, number>()
+    const neue = new Map<string, number>()
+    const alle = zerlege(takt).stimmen.flatMap((s) => s.ereignisse).sort((a, b) => a.start - b.start || a.dauer - b.dauer)
+    for (const n of alle.flatMap((e) => e.noten)) {
+      const p = kind(n, 'pitch')
+      if (!p) continue
+      const step = text(p, 'step')!
+      const linie = `${system(n)}${step}${text(p, 'octave')}`
+      const alter = zahl(p, 'alter')
+      if (kinder(n, 'tie').some((t) => t.getAttribute('type') === 'stop')) {
+        setzeTon(n, step, klingt.get(linie) ?? alter, zahl(p, 'octave', 4))
+        continue
+      }
+      const galt = alt.get(linie) ?? ausTonart(war, step)
+      const gilt = neue.get(linie) ?? ausTonart(wird, step)
+      const eigenes = !!kind(n, 'accidental') || alter !== galt
+      const jetzt = eigenes ? alter : gilt
+      // War das Vorzeichen nur wegen der falschen Tonart nötig, fällt es weg
+      if (eigenes && alter !== galt && jetzt === gilt) setzeKind(n, 'accidental')
+      setzeTon(n, step, jetzt, zahl(p, 'octave', 4))
+      alt.set(linie, alter)
+      neue.set(linie, jetzt)
+      klingt.set(linie, jetzt)
+    }
+    schreibeVorzeichen(xml, takt)
+  }
+}
+
+/** Ein Vorzeichen dazu oder weg, oder das letzte auf eine andere Linie. So geht jede Tonart, auch eine unübliche. */
+export function aendereTonart(xml: Document, taktId: string, wunsch: Tonartwunsch): void {
+  const takte = takteVon(xml)
+  const hier = nachKennung(xml, taktId)
+  if (!hier) return
+  let von = takte.indexOf(hier)
+  while (von > 0 && !keyVon(takte[von]!) && !takte[von]!.hasAttribute('teil')) von--
+  const v = Object.entries(umstaende(xml).get(takte[von]!)!.vorzeichen)
+  const frei = (t: string) => !v.some(([x]) => x === t)
+  if (wunsch === 'b' || wunsch === 'kreuz') {
+    const t = (wunsch === 'b' ? [...KREUZE].reverse() : KREUZE).find(frei)
+    if (!t) return
+    v.push([t, wunsch === 'b' ? -1 : 1])
+  } else {
+    const letztes = v.pop()
+    if (!letztes) throw new Error('Hier steht kein Vorzeichen')
+    if (wunsch !== 'weg') {
+      let i = STUFEN.indexOf(letztes[0])
+      do i = (i + (wunsch === 'hoeher' ? 1 : 6)) % 7; while (!frei(STUFEN[i]!))
+      v.push([STUFEN[i]!, letztes[1]])
+    }
+  }
+  stimmeUm(xml, von, Object.fromEntries(v))
+}
+
+/** Zum Schluss: Wo dieselbe Tonart noch einmal steht, ist kein Wechsel. Nicht schon beim Tippen, sonst verschwindet ein echter Wechsel unterwegs. */
+export function raeumeTonarten(xml: Document): void {
+  let davor: Vorzeichen | undefined
+  for (const t of takteVon(xml)) {
+    const key = keyVon(t)
+    if (!key) continue
+    const v = liesTonart(key)
+    if (davor && gleicheVorzeichen(davor, v)) setzeTonart(t)
+    davor = v
+  }
+}
+
+/** Beginnt hier eine neue Tonart? Noch einmal tippen nimmt den Wechsel zurück. */
+export function tonartwechsel(xml: Document, id: string): void {
+  const takt = taktAus(xml, id)
+  const takte = takteVon(xml)
+  const i = takte.indexOf(takt)
+  if (!i) throw new Error('Hier beginnt das Stück schon')
+  const u = umstaende(xml)
+  if (!keyVon(takt)) { setzeTonart(takt, u.get(takt)!.vorzeichen); return }
+  const davor = u.get(takte[i - 1]!)!.vorzeichen
+  stimmeUm(xml, i, davor)
+  if (!takt.hasAttribute('teil')) setzeTonart(takt)
+}
+export const hatTonartwechsel = (takt: Element): boolean => !!keyVon(takt) && !!takt.previousElementSibling
 
 // Notenwert ----------------------------------------------------------------------
 
@@ -316,7 +426,7 @@ function machePause(note: Element): void {
 /** Bei einer Pause: macht daraus einen Ton. Bei einer Note: ein weiterer Akkordton eine Terz darüber. */
 export function tonDazu(xml: Document, id: string): string {
   const s = finde(xml, id)
-  const { quinten, schluessel } = umstaende(xml).get(s.takt)!
+  const { vorzeichen, schluessel } = umstaende(xml).get(s.takt)!
   if (istPause(s.note)) {
     kind(s.note, 'rest')!.remove()
     if (!kind(s.note, 'type')) setzeWert(s.note, s.ereignis.dauer)
@@ -325,7 +435,7 @@ export function tonDazu(xml: Document, id: string): string {
       ?? s.z.stimmen.flatMap((x) => x.ereignisse).find((e) => kind(e.noten[0], 'pitch') && system(e.noten[0]!) === system(s.note))
     const p = vorher && kind(vorher.noten[0], 'pitch')
     const [step, oktave] = p ? [text(p, 'step')!, zahl(p, 'octave', 4)] : schluessel[system(s.note)]?.startsWith('F') ? ['D', 3] as const : ['B', 4] as const
-    setzeTon(s.note, step, ausTonart(quinten, step), oktave)
+    setzeTon(s.note, step, ausTonart(vorzeichen, step), oktave)
     fertig(s)
     schreibeVorzeichen(xml, s.takt, s.note)
     return id
@@ -336,7 +446,7 @@ export function tonDazu(xml: Document, id: string): string {
   const n = neu(xml, 'note', [neu(xml, 'chord')])
   for (const name of ['grace', 'duration', 'voice', 'type', 'dot', 'time-modification', 'staff']) for (const k of kinder(oben, name)) fuegeEin(n, k.cloneNode(true) as Element)
   const step = STUFEN[i % 7]!
-  setzeTon(n, step, ausTonart(quinten, step), Math.floor(i / 7))
+  setzeTon(n, step, ausTonart(vorzeichen, step), Math.floor(i / 7))
   s.ereignis.noten.push(n)
   setzeZusammen(s.takt, s.z)
   vergibKennungen(xml)

@@ -1,7 +1,7 @@
 /** Schneidet Takte für eine Übung heraus. Die Kennungen bleiben gleich. */
 
 import { raeumeAuf } from './bearbeiten'
-import { kinder, neu, takteVon, umstaende } from './partitur'
+import { kinder, neu, schreibTonart, takteVon, umstaende } from './partitur'
 import { taktfolge } from './spielplan'
 
 export function ausschnitt(xml: Document, von: number, bis: number, alsUebung = true): Document {
@@ -14,7 +14,7 @@ export function ausschnitt(xml: Document, von: number, bis: number, alsUebung = 
   for (const a of kinder(erster, 'attributes')) if (![...erster.children].slice(0, [...erster.children].indexOf(a)).some((e) => e.tagName === 'note')) a.remove()
   erster.prepend(neu(kopie, 'attributes', [
     neu(kopie, 'divisions', 48),
-    neu(kopie, 'key', [neu(kopie, 'fifths', u.quinten)]),
+    schreibTonart(kopie, u.vorzeichen),
     neu(kopie, 'time', [neu(kopie, 'beats', u.schlaege), neu(kopie, 'beat-type', u.schlagwert)]),
     neu(kopie, 'staves', 2),
     ...['1', '2'].map((nr) => neu(kopie, 'clef', [neu(kopie, 'sign', u.schluessel[nr]![0]!), neu(kopie, 'line', u.schluessel[nr]!.slice(1))], { number: nr })),
