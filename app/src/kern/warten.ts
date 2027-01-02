@@ -26,14 +26,12 @@ export class Warten {
   /** Alles, was an diesem Schritt schon klang, für die Verzierungen */
   #gehoert: { hoehe: number; zeit: number }[] = []
 
-  /** Beim Notenlesen geht es nach einer Korrektur einfach weiter */
-  readonly #ohneZurueck: boolean
   /** Die Verzierung des Schritts davor. Endet ein Durchgang damit, gehört ihr Rest noch nicht zum nächsten. */
   nachklang: Nachklang | undefined
   readonly #geerbt: Nachklang | undefined
   /** Dieser Ton könnte statt der nächsten Note noch zur Verzierung gehört haben */
   #vorlaeufig: { zeit: number; zier: Nachklang } | undefined
-  constructor(schritte: Schritt[], ohneZurueck = false, nachklang?: Nachklang) { this.schritte = schritte; this.#ohneZurueck = ohneZurueck; this.nachklang = this.#geerbt = nachklang }
+  constructor(schritte: Schritt[], nachklang?: Nachklang) { this.schritte = schritte; this.nachklang = this.#geerbt = nachklang }
 
   get jetzt(): Schritt | undefined { return this.schritte[this.stelle] }
   /** Töne, die noch fehlen */
@@ -106,7 +104,7 @@ export class Warten {
     this.#versuche = 0
     this.#an.clear()
     this.#gehoert = []
-    if (korrigiert && !this.#ohneZurueck) {
+    if (korrigiert) {
       const takt = this.jetzt!.folge
       const ziel = this.schritte.findIndex((x) => x.folge >= takt - 1)
       // Steht die Stelle ganz am Anfang, gibt es nichts zu wiederholen

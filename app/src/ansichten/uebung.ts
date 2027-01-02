@@ -30,8 +30,6 @@ export interface KurzeUebung {
   /** Schläge pro Minute, schon mit dem Anteil verrechnet */
   tempo: number
   imTempo?: boolean
-  /** Beim Notenlesen wird nach einem Fehler nichts wiederholt */
-  ohneZurueck?: boolean
   /** Steht am Anfang kein Finger, schlägt die App einen vor */
   finger?: boolean
   melodie?: Melodie
@@ -42,11 +40,10 @@ export interface KurzeUebung {
   /** Ein Satz, der beim Üben stehen bleibt, zum Beispiel „Takte 9–10: linke Hand leiser“ */
   tipp?: string
   /** Sobald feststeht, ob der Durchgang gelungen ist, noch bevor die Fehler wieder verschwinden */
-  sobald?: (e: KurzesErgebnis) => void
+  sobald?: (e: Uebungsergebnis) => void
   /** Ein Durchgang mit fester Zeit lief ab, ohne dass ich einen Ton gespielt habe. Er zählt nicht. */
   niemandDa?: () => void
 }
-export interface KurzesErgebnis extends Uebungsergebnis { gespielt: number[]; falsch: Set<number> }
 
 /** Beim Erarbeiten sind die Noten größer, etwa 2 Takte pro Zeile. Lange Stellen stehen etwas enger. */
 const GROSS = { linie: 2.3, jeZeile: 2 }
@@ -72,7 +69,7 @@ async function zeilenFuer(u: KurzeUebung, breite: number): Promise<Zeile[]> {
   return zeilen
 }
 
-export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: KurzeUebung, fertig: (e: KurzesErgebnis) => void): Promise<Lauf> {
+export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: KurzeUebung, fertig: (e: Uebungsergebnis) => void): Promise<Lauf> {
   const taktIds = takteVon(u.xml).map((t) => t.getAttribute('id')!)
   const plan = baueSpielplan(u.xml, { von: u.von, bis: u.bis, hand: u.hand })
   const ganz = baueSpielplan(u.xml, { von: u.von, bis: u.bis })
@@ -96,9 +93,8 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
   let laeuft = false
   let vorbei = false
   let gespielt: Gespielt[] = []
-  let falsch = new Set<number>()
   let stille = 0
-  const warten = new Warten(plan.schritte, u.ohneZurueck, nachklang)
+  const warten = new Warten(plan.schritte, nachklang)
   const andere = u.art === 'mitspielen' ? begleitung(ganz, plan, u.hand!) : []
 
   const spaeter = (zeit: number, tun: () => void) => {
@@ -121,10 +117,9 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
     halte()
     vorbei = true
     zeigeStelle(zeilen, [])
-    const ergebnis = { ...e, gespielt: plan.schritte.flatMap((s) => s.toene.map((t) => t.hoehe)), falsch }
     nachklang = warten.nachklang
-    u.sobald?.(ergebnis)
-    if (nach) { fehlerZeit = () => fertig(ergebnis); spaeter(performance.now() + nach, fehlerZeit) } else fertig(ergebnis)
+    u.sobald?.(e)
+    if (nach) { fehlerZeit = () => fertig(e); spaeter(performance.now() + nach, fehlerZeit) } else fertig(e)
   }
   /** Läuft noch die Zeit, in der die Fehler zu sehen sind */
   let fehlerZeit: (() => void) | undefined
@@ -142,7 +137,6 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
     const a = warten.spiele(hoehe, zeit)
     if (a.art === 'egal' || a.art === 'teil') return
     if (a.art === 'falsch') {
-      for (const t of gesucht) falsch.add(t.hoehe)
       faerbe(zeilen, gesucht.map((t) => t.ids[0]!))
       if (a.zier) hilfe.textContent = a.zier
       else if (a.hilfe) hilfe.textContent = gesucht.map((t) => notenname(nachKennung(u.xml, t.ids[0]!)!)).join('  ')
@@ -249,7 +243,6 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
     }
     if (mitZeit) {
       gespielt = []
-      falsch = new Set()
       loescheFehler(zeilen)
       raeumeUnten(zeilen)
       zeigeStelle(zeilen, [])

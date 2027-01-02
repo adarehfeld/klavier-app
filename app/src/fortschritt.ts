@@ -1,7 +1,6 @@
 /** Lädt und speichert, wo ich stehe. Jeder Stand kommt sofort in den Speicher, zusammengehörende Dinge immer gemeinsam. */
 
 import { spielstellen, teileEin, type Stelle } from './kern/einteilen'
-import type { Leseschwaechen } from './kern/lesen'
 import { beginneStueck, fuerHeuteFertig, genugGespielt, neuerTag, passeAn, reif, verbucheDurchspielen, verbucheRepertoire, wartetAufPruefung, type Lernstand, type Uebungsergebnis } from './kern/lernen'
 import { liesXml } from './kern/partitur'
 import { vorgaenger } from './kern/spielplan'
@@ -9,8 +8,8 @@ import { alleStuecke, planeTag, type Lage, type StueckLage, type Tag } from './k
 import { aendereAlles, lies } from './speicher'
 import { aendere, begonnene, liesNoten, stueck, stuecke, tempoVon, type Stueck } from './stuecke'
 
-/** `warmNr` zählt die Durchgänge beim Aufwärmen, `leseNr` die beim Notenlesen */
-export interface Allgemein { warmNr: number; lesen: Leseschwaechen; leseNr: number }
+/** `warmNr` zählt die Durchgänge beim Aufwärmen */
+export interface Allgemein { warmNr: number }
 export const heute = (): string => new Date().toLocaleDateString('sv')
 
 const xmls = new Map<string, { roh: string; xml: Document }>()
@@ -83,10 +82,12 @@ export async function ladeTag(l: Lage): Promise<Tag> {
   // Heute kam das erste Stück dazu oder das aktuelle wurde gelöscht: neu verteilen, die geübte Zeit bleibt
   // Oder es gibt etwas zu prüfen, das im Plan noch fehlt
   const pruefen = !alt.voll && !alt.plan.some((p) => p.teil === 'testen') && !!l.reifend?.some((s) => wartetAufPruefung(s.lern, l.heute))
-  const passt = !!l.aktuell === alt.plan.some((p) => p.teil === 'neues') && !pruefen && (!!l.reifend?.length || !alt.plan.some((p) => p.teil === 'testen'))
+  // Ein Plan von vorher hat noch einen eigenen Teil zum Notenlesen
+  const alterPlan = alt.plan.some((p) => (p.teil as string) === 'lesen')
+  const passt = !alterPlan && !!l.aktuell === alt.plan.some((p) => p.teil === 'neues') && !pruefen && (!!l.reifend?.length || !alt.plan.some((p) => p.teil === 'testen'))
   return passt ? alt : { ...planeTag(l), geuebt: alt.geuebt, voll: alt.voll, gespielt: alt.gespielt, gemacht: alt.gemacht }
 }
-export const ladeAllgemein = async (): Promise<Allgemein> => ({ warmNr: 0, lesen: {}, leseNr: 0, ...await lies<Partial<Allgemein>>('allgemein') })
+export const ladeAllgemein = async (): Promise<Allgemein> => ({ warmNr: 0, ...await lies<Partial<Allgemein>>('allgemein') })
 
 export async function sichere(daten: { tag?: Tag; allgemein?: Allgemein; stueck?: string; lern?: Lernstand }): Promise<void> {
   const werte: Record<string, unknown> = {}

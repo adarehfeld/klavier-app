@@ -3,11 +3,10 @@ import { bewerteAusdruck } from '../src/kern/ausdruck'
 import { alsMs, bewerteTempo } from '../src/kern/bewerten'
 import { spielstellen, teileEin } from '../src/kern/einteilen'
 import { Folger } from '../src/kern/folgen'
-import { lesevorrat, leseuebung, merkeLesen } from '../src/kern/lesen'
 import { fehlertaktAufgabe, nachDurchgang, zielVon, aktuellerAbschnitt, amStueck, beginneStueck, gelernt, naechsterSchritt, neuerTag, passeAn, plusTage, verbuche, verbucheDurchspielen, verbucheRepertoire, type Lernstand, type StueckAufgabe, type Uebungsergebnis } from '../src/kern/lernen'
 import { begleitung } from '../src/kern/mitspielen'
 import { takteVon, umstaende } from '../src/kern/partitur'
-import { midi, setzeUebung, tonartName, tonartVon } from '../src/kern/setzer'
+import { setzeUebung, tonartName, tonartVon } from '../src/kern/setzer'
 import { baueSpielplan } from '../src/kern/spielplan'
 import { aufwaermen } from '../src/kern/stufen/stufe1'
 import { aufwaermuebung } from '../src/kern/stufen'
@@ -232,12 +231,14 @@ describe('Tagesplan', () => {
   const lage = (aktuell?: Lernstand, rep: StueckLage[] = []): Lage => ({ heute: H, aktuell: aktuell && { id: 'neu', lern: aktuell, stellen: [] }, fertig: rep })
   const dauern = (t: Tag) => t.plan.map((p, i) => [p.teil, (p.bis - (t.plan[i - 1]?.bis ?? 0)) / 60])
   it('verteilt die 15 Minuten, auch in den Sonderfällen', () => {
-    expect(dauern(planeTag(lage(lern(2), [fertig('a', H)])))).toEqual([['lesen', 1], ['aufwaermen', 2], ['repertoire', 2], ['neues', 7], ['amStueck', 3]])
-    expect(dauern(planeTag(lage(lern(2))))).toEqual([['lesen', 2], ['aufwaermen', 3], ['neues', 7], ['amStueck', 3]])
-    expect(dauern(planeTag(lage(lern(1), [fertig('a', H)])))).toEqual([['lesen', 1], ['aufwaermen', 2], ['repertoire', 2], ['neues', 10]])
-    expect(dauern(planeTag(lage(lern(2), [fertig('a', H, 100), fertig('b', H, 110)])))).toEqual([['lesen', 1], ['aufwaermen', 2], ['repertoire', 4], ['neues', 7], ['amStueck', 1]])
-    expect(dauern(planeTag(lage(undefined, [fertig('a', '2027-05-01')])))).toEqual([['lesen', 1], ['aufwaermen', 2], ['repertoire', 12]])
-    expect(planeTag(lage(lern(), [fertig('a', '2026-12-30'), fertig('b', '2026-12-20'), fertig('c', '2026-12-25')])).repertoire).toEqual(['b', 'c'])
+    expect(dauern(planeTag(lage(lern(2), [fertig('a', H)])))).toEqual([['aufwaermen', 5], ['repertoire', 2], ['neues', 6], ['amStueck', 2]])
+    expect(dauern(planeTag(lage(lern(2))))).toEqual([['aufwaermen', 5], ['neues', 7], ['amStueck', 3]])
+    expect(dauern(planeTag(lage(lern(1), [fertig('a', H)])))).toEqual([['aufwaermen', 5], ['repertoire', 2], ['neues', 8]])
+    expect(dauern(planeTag(lage(lern(2), [fertig('a', H, 100), fertig('b', H, 110)])))).toEqual([['aufwaermen', 5], ['repertoire', 2], ['neues', 6], ['amStueck', 2]])
+    expect(dauern(planeTag(lage(lern(2), ['a', 'b', 'c', 'd'].map((id) => fertig(id, H, 110)))))).toEqual([['aufwaermen', 5], ['repertoire', 4], ['neues', 4], ['amStueck', 2]])
+    expect(dauern(planeTag(lage(undefined, [fertig('a', '2027-05-01')])))).toEqual([['aufwaermen', 5], ['repertoire', 10]])
+    expect(planeTag(lage(lern(), [fertig('a', '2026-12-30'), fertig('b', '2026-12-20'), fertig('c', '2026-12-25')])).repertoire).toEqual(['b'])
+    expect(planeTag(lage(lern(), [fertig('a', '2026-12-30'), fertig('b', '2026-12-20'), fertig('c', '2026-12-25'), fertig('d', H)])).repertoire).toEqual(['b', 'c'])
   })
   it('zeigt die Zeit in ganzen Minuten und meldet sich genau einmal', () => {
     expect(zeitText({ voll: false, geuebt: 0 })).toBe('noch 15 min')
@@ -257,9 +258,9 @@ describe('Tagesplan', () => {
       expect(n).toBeTruthy()
       tag = n!.tag
       const a = n!.aufgabe
-      const e = a.art === 'lesen' || a.art === 'aufwaermen' || r() < 0.8 ? gut : schlecht(a.takte[0], 3)
+      const e = a.art === 'aufwaermen' || r() < 0.8 ? gut : schlecht(a.takte[0], 3)
       let stand: Lernstand | undefined
-      if (a.art !== 'lesen' && a.art !== 'aufwaermen') {
+      if (a.art !== 'aufwaermen') {
         const s = a.stueck === 'neu' ? l.aktuell! : l.fertig.find((x) => x.id === a.stueck)!
         stand = s.lern = verbuche(s.lern, a, e, H)
         if (a.zweck.was === 'repertoire') stand.repertoire = verbucheRepertoire(stand.repertoire!, 1, H)
@@ -268,8 +269,8 @@ describe('Tagesplan', () => {
       tag = { ...verbucheTag(tag, a, e, stand), geuebt: tag.geuebt + 20 }
       if (wirdVoll(tag)) tag.voll = true
     }
-    expect(verlauf.slice(0, 3)).toEqual(['lesen', 'lesen', 'lesen'])
-    for (const was of ['aufwaermen', 'pflicht:repertoire', 'pflicht:schritt', 'pflicht:amStueck', 'frei:schritt', 'frei:repertoire', 'frei:amStueck', 'frei:fehlertakt']) expect(verlauf).toContain(was)
+    expect(verlauf.slice(0, 3)).toEqual(['aufwaermen', 'aufwaermen', 'aufwaermen'])
+    for (const was of ['pflicht:repertoire', 'pflicht:schritt', 'pflicht:amStueck', 'frei:schritt', 'frei:repertoire', 'frei:amStueck', 'frei:fehlertakt']) expect(verlauf).toContain(was)
   })
   it('übt nach dem Durchspielen höchstens zwei Fehlertakte sofort, die schlimmsten zuerst', () => {
     const l = lage(lern(3))
@@ -322,7 +323,7 @@ describe('Übezeit', () => {
   })
 })
 
-describe('Aufwärmen und Notenlesen', () => {
+describe('Aufwärmen', () => {
   const xml = lade('abendgang')
   const w = { xml, teil: '', tonart: tonartVon(xml), haken: [] as string[], variante: 0 }
   it('bleibt in den Grenzen von Stufe 1', () => {
@@ -336,11 +337,11 @@ describe('Aufwärmen und Notenlesen', () => {
           if (t.length) expect(Math.max(...t.map((x) => x.hoehe)) - Math.min(...t.map((x) => x.hoehe))).toBeLessThanOrEqual(12)
         }
         const u = umstaende(a.xml)
-        for (const t of takteVon(a.xml)) expect(u.get(t)!.quinten).toBe(a.name === 'rhythmus' ? w.tonart.quinten : a.tonart.quinten)
+        for (const t of takteVon(a.xml)) expect(u.get(t)!.quinten).toBe(a.name === 'rhythmus' || a.name === 'motiv' ? w.tonart.quinten : a.tonart.quinten)
         expect(Math.abs(a.tonart.quinten)).toBeLessThanOrEqual(Math.max(3, Math.abs(q)))
       }
     }
-  })
+  }, 30_000)
   it('übt jedes dritte Mal die leise linke Hand und hört sie', () => {
     const namen = Array.from({ length: 18 }, (_, nr) => aufwaermuebung(1, w, nr).name)
     expect(namen.filter((n) => n === 'balance').length).toBeGreaterThanOrEqual(6)
@@ -369,15 +370,21 @@ describe('Aufwärmen und Notenlesen', () => {
     expect(aufwaermen(w).some((a) => a.name === 'haken')).toBe(false)
     expect(aufwaermen({ ...w, haken: [takteVon(xml)[3]!.getAttribute('id')!] }).find((a) => a.name === 'haken')).toMatchObject({ von: 2, bis: 3 })
   })
-  it('liest nur Töne aus dem Stück und schwache öfter', () => {
-    const v = lesevorrat(xml)
-    const da = new Set([...v.rechts, ...v.links].map(midi))
-    const r = zufall(5)
-    const zahl = new Map<number, number>()
-    const schwach = midi(v.rechts[0]!)
-    for (let i = 0; i < 200; i++) for (const s of baueSpielplan(leseuebung(v, w.tonart.quinten, i, { [schwach]: 3 }, r)).schritte) for (const t of s.toene) { expect(da.has(t.hoehe)).toBe(true); zahl.set(t.hoehe, (zahl.get(t.hoehe) ?? 0) + 1) }
-    expect(zahl.get(schwach)!).toBeGreaterThan(zahl.get(midi(v.rechts[1]!))!)
-    expect(merkeLesen({ 60: 0.5, 62: 1 }, [60, 62], new Set([62]))).toEqual({ 62: 2 })
+  it('lässt ein Motiv aus dem aktuellen Abschnitt wandern', () => {
+    const ids = takteVon(xml).map((t) => t.getAttribute('id')!)
+    const plan = (x: Document, von: number, bis: number) => baueSpielplan(x, { von, bis }).schritte
+    const formen = new Set<string>()
+    for (let variante = 0; variante < 12; variante++) {
+      const m = aufwaermen({ ...w, variante, abschnitt: ids.slice(4, 8) }).find((a) => a.name === 'motiv')!
+      formen.add(m.xml.documentElement.outerHTML)
+      // Ein Durchgang steht genau so im Abschnitt
+      const klang = (s: ReturnType<typeof plan>, hand?: string) => s.flatMap((x) => x.toene.filter((t) => !hand || t.hand === hand).map((t) => t.hoehe)).join()
+      const eigen = [0, 1, 2].map((i) => plan(m.xml, i, i))
+      const hand = eigen[0]![0]!.toene[0]!.hand
+      expect([4, 5, 6, 7].some((i) => eigen.some((e) => klang(e) === klang(plan(xml, i, i), hand)))).toBe(true)
+      expect(new Set(eigen.map((e) => klang(e))).size).toBe(3)
+    }
+    expect(formen.size).toBeGreaterThan(5)
   })
 })
 

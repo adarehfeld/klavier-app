@@ -64,9 +64,12 @@ export const WERTE_UEBEN = {
 }
 export const WERTE_TAG = {
   pflicht: 900,
-  lesen: 60, aufwaermen: 120, repertoire: 120, neues: 420, amStueck: 180,
+  /** 5 Minuten Aufwärmen, die übrigen 10 gehören dem, woran ich gerade bin */
+  aufwaermen: 300, repertoire: 120, amStueck: 180,
   /** So lange wird an den folgenden Tagen geprüft, was ich zuletzt erarbeitet habe */
   testen: 240,
+  /** Ein zweites Repertoirestück gibt es nur, wenn so viele fällig sind, dass sie sich sonst stauen */
+  repertoireStau: 4,
   repertoireHoechstens: 240,
   repertoireStuecke: 2,
   /** Längere Stücke kommen im Repertoire in Ausschnitten */

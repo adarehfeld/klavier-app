@@ -17,7 +17,6 @@ import { wo } from './worte'
 
 async function beschrifte(l: Lage, tag: Tag, p: Planteil): Promise<string> {
   switch (p.teil) {
-    case 'lesen': return 'Noten lesen'
     case 'aufwaermen': return 'Aufwärmen'
     case 'repertoire': return `Repertoire: ${tag.repertoire.flatMap((id) => stueck(id)?.titel ?? []).slice(0, 2).join(', ')}`
     case 'testen': return `Festigen: ${(l.reifend ?? []).flatMap((s) => stueck(s.id)?.titel ?? []).slice(0, 2).join(', ')}`

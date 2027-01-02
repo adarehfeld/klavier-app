@@ -49,7 +49,7 @@ describe('Verzierungen', () => {
     for (const [i, h] of [60, 62, 64].entries()) w.spiele(h, i * 500)
     expect([w.spiele(65, 1500).art, w.spiele(67, 1600).art]).toEqual(['teil', 'egal'])
     expect(w.spiele(65, 1700)).toEqual({ art: 'ende', richtig: true })
-    const neu = new Warten(p.schritte, false, w.nachklang)
+    const neu = new Warten(p.schritte, w.nachklang)
     expect([neu.spiele(67, 1800).art, neu.spiele(65, 1900).art]).toEqual(['egal', 'egal'])
     expect([60, 62, 64, 65].map((h, i) => neu.spiele(h, 2600 + i * 500).art)).toEqual(['weiter', 'weiter', 'weiter', 'teil'])
     expect([neu.spiele(67, 4200).art, neu.spiele(65, 4300).art]).toEqual(['egal', 'ende'])
@@ -113,7 +113,7 @@ describe('Repertoire', () => {
     const abschnitte = teileEin(xml)
     const s: StueckLage = { id: 'a', stellen: spielstellen(xml, abschnitte, () => 80), lern: { ...beginneStueck(abschnitte), phase: 'fertig', repertoire: { abstand: 30, faellig: H, zuletzt: '', stelle: 0 } } }
     const l: Lage = { heute: H, fertig: [s] }
-    let tag = { ...planeTag(l), geuebt: 200 }
+    let tag = { ...planeTag(l), geuebt: 310 }
     for (const da of [true, false]) {
       const a = naechsteAufgabe(l, tag)!.aufgabe
       expect(a).toMatchObject({ zweck: { was: 'repertoire' } })

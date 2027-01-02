@@ -2,7 +2,7 @@
 
 import { ausschnitt } from '../ausschnitt'
 import { setzeKind, istPause, kind, kinder, neu, setzeZusammen, system, takteVon, teileVon, umstaende, vergibKennungen, zerlege, type Ereignis } from '../partitur'
-import { midi, setzeUebung, stufeUeber, tonartAus, tonhoeheVon, type Klang, type Takt, type Tonart, type Tonhoehe } from '../setzer'
+import { midi, setzeUebung, STUFEN, stufeUeber, tonartAus, tonartZeichen, tonhoeheVon, type Klang, type Takt, type Tonart, type Tonhoehe } from '../setzer'
 import type { Hand } from '../spielplan'
 
 export interface AufwaermWunsch {
@@ -11,11 +11,13 @@ export interface AufwaermWunsch {
   tonart: Tonart
   /** Takte, die zuletzt gehakt haben, die schlimmsten zuerst */
   haken: string[]
+  /** Takte des Abschnitts, den ich gerade lerne */
+  abschnitt?: string[]
   /** Zählt weiter, sobald alle Arten einmal dran waren. Jede Zahl ergibt eine andere Übung. */
   variante: number
 }
 export interface Aufwaermuebung {
-  name: 'balance' | 'fuenf' | 'tonleiter' | 'dreiklang' | 'begleitung' | 'rhythmus' | 'haken'
+  name: 'balance' | 'fuenf' | 'tonleiter' | 'dreiklang' | 'begleitung' | 'rhythmus' | 'motiv' | 'haken'
   /** Beim Ausdruck zählt nur, ob die linke Hand leiser ist als die rechte */
   art: 'warten' | 'tempo' | 'ausdruck'
   xml: Document
@@ -210,15 +212,22 @@ function rhythmus({ xml, teil, tonart, variante }: AufwaermWunsch): Aufwaermuebu
   }
   if (!gefunden.size) return undefined
   const bester = waehle([...gefunden.values()].sort((a, b) => b.punkte - a.punkte).slice(0, 5), variante)
-  const doc = ausschnitt(xml, bester.i, bester.i)
+  const ton = stufeUeber(lage(tonart, bester.staff === '2' ? 'links' : 'rechts'), waehle([0, 2, 4, 1], variante), tonart.quinten)
+  return { name: 'rhythmus', art: 'tempo', xml: ausTakt(xml, bester.i, bester.stimme, [() => ton, () => ton]), von: 0, bis: 1, tonart, ausDemStueck: false }
+}
+
+/** Setzt eine Stimme eines Taktes mehrmals hintereinander, jedes Mal mit eigenen Tönen. Die andere Hand hat Pause. */
+function ausTakt(xml: Document, i: number, stimme: string, male: ((k: number) => Tonhoehe)[]): Document {
+  const doc = ausschnitt(xml, i, i)
   const takt = takteVon(doc)[0]!
   const z = zerlege(takt)
-  z.stimmen = z.stimmen.filter((s) => s.nr === bester.stimme)
+  z.stimmen = z.stimmen.filter((s) => s.nr === stimme)
   z.frei = []
-  const ton = stufeUeber(lage(tonart, bester.staff === '2' ? 'links' : 'rechts'), waehle([0, 2, 4, 1], variante), tonart.quinten)
+  let staff = '1'
   for (const s of z.stimmen) {
     s.danach = []
     s.ereignisse = s.ereignisse.filter((e) => e.dauer)
+    staff = system(s.ereignisse[0]!.noten[0]!)
     for (const e of s.ereignisse) {
       e.davor = []
       e.noten = [e.noten[0]!]
@@ -226,24 +235,65 @@ function rhythmus({ xml, teil, tonart, variante }: AufwaermWunsch): Aufwaermuebu
       for (const name of ['accidental', 'stem', 'tie']) setzeKind(n, name)
       const gruppen = kind(n, 'notations')
       for (const x of gruppen ? [...gruppen.children] : []) if (x.tagName !== 'tuplet') x.remove()
-      if (istPause(n)) continue
-      kind(n, 'pitch')!.replaceChildren(neu(doc, 'step', ton.step), neu(doc, 'alter', ton.alter), neu(doc, 'octave', ton.oktave))
     }
   }
-  // Die andere Hand hat Pause
-  const andere = bester.staff === '2' ? 1 : 2
-  const soll = u.get(takte[bester.i]!)!.soll
-  const pause = neu(doc, 'note', [neu(doc, 'rest', '', { measure: 'yes' }), neu(doc, 'duration', soll), neu(doc, 'voice', '9'), neu(doc, 'staff', andere)])
+  const soll = umstaende(xml).get(takteVon(xml)[i]!)!.soll
+  const pause = neu(doc, 'note', [neu(doc, 'rest', '', { measure: 'yes' }), neu(doc, 'duration', soll), neu(doc, 'voice', '9'), neu(doc, 'staff', staff === '2' ? 1 : 2)])
   z.stimmen.push({ nr: '9', ereignisse: [{ noten: [pause], davor: [], start: 0, dauer: soll }], danach: [] })
   setzeZusammen(takt, z)
   takt.removeAttribute('teil')
-  const zweiter = takt.cloneNode(true) as Element
-  for (const a of kinder(zweiter, 'attributes')) a.remove()
-  for (const e of [zweiter, ...zweiter.getElementsByTagName('note')]) e.removeAttribute('id')
-  takt.after(zweiter)
-  for (const [i, m] of takteVon(doc).entries()) { m.setAttribute('number', `Ü${i + 1}`); m.removeAttribute('implicit') }
+  const alle = [takt]
+  while (alle.length < male.length) {
+    const t = takt.cloneNode(true) as Element
+    for (const a of kinder(t, 'attributes')) a.remove()
+    for (const e of [t, ...t.getElementsByTagName('note')]) e.removeAttribute('id')
+    alle.at(-1)!.after(t)
+    alle.push(t)
+  }
+  alle.forEach((t, m) => {
+    t.setAttribute('number', `Ü${m + 1}`)
+    t.removeAttribute('implicit')
+    kinder(t, 'note').filter((n) => kind(n, 'pitch')).forEach((n, k) => {
+      const ton = male[m]!(k)
+      kind(n, 'pitch')!.replaceChildren(neu(doc, 'step', ton.step), neu(doc, 'alter', ton.alter), neu(doc, 'octave', ton.oktave))
+    })
+  })
   vergibKennungen(doc)
-  return { name: 'rhythmus', art: 'tempo', xml: doc, von: 0, bis: 1, tonart, ausDemStueck: false }
+  return doc
+}
+
+/** So wandert ein Motiv, in Tonleiterstufen */
+const WANDERN = [[0, 1, 2], [0, -1, -2], [2, 1, 0], [-2, -1, 0]]
+/** Ein Takt aus dem Abschnitt, den ich gerade lerne, auf benachbarten Stufen. Übt den Griff und das Lesen, ohne den Takt selbst abzunutzen. */
+function motiv({ xml, teil, tonart, abschnitt, variante }: AufwaermWunsch): Aufwaermuebung | undefined {
+  const t = teileVon(xml).find((x) => x.name === teil) ?? teileVon(xml)[0]!
+  const takte = takteVon(xml)
+  const u = umstaende(xml)
+  const gefunden = new Map<string, { i: number; stimme: string; toene: Tonhoehe[]; neu: boolean }>()
+  const hoch = (p: Tonhoehe) => 7 * p.oktave + STUFEN.indexOf(p.step)
+  for (let i = t.von; i <= t.bis; i++) {
+    const { soll, vorzeichen } = u.get(takte[i]!)!
+    for (const s of zerlege(takte[i]!).stimmen) {
+      const e = s.ereignisse.filter((x) => x.dauer)
+      const noten = e.filter((x) => !istPause(x.noten[0]!))
+      // Ein ganzer Takt aus einzelnen Tönen, alle in einem System und in der Tonart
+      if (noten.length < 3 || e[0]!.start || Math.max(...e.map((x) => x.start + x.dauer)) !== soll) continue
+      if (noten.some((x) => x.noten.length > 1) || new Set(e.map((x) => system(x.noten[0]!))).size > 1) continue
+      const toene = noten.map((x) => tonhoeheVon(x.noten[0]!))
+      const stufen = toene.map(hoch)
+      if (toene.some((p) => p.alter !== tonartZeichen(p.step, vorzeichen)) || new Set(stufen).size < 3 || Math.max(...stufen) - Math.min(...stufen) > 5) continue
+      const form = `${system(noten[0]!.noten[0]!)} ${e.map((x) => x.dauer)} ${stufen}`
+      if (!gefunden.has(form)) gefunden.set(form, { i, stimme: s.nr, toene, neu: !!abschnitt?.includes(takte[i]!.getAttribute('id')!) })
+    }
+  }
+  const alle = [...gefunden.values()]
+  const hier = alle.filter((x) => x.neu)
+  const wahl = hier.length ? hier : alle
+  if (!wahl.length) return undefined
+  const m = waehle(wahl, variante)
+  const { vorzeichen } = u.get(takte[m.i]!)!
+  const wege = waehle(WANDERN, Math.floor(variante / wahl.length) + variante)
+  return { name: 'motiv', art: 'warten', xml: ausTakt(xml, m.i, m.stimme, wege.map((d) => (k) => stufeUeber(m.toene[k]!, d, vorzeichen))), von: 0, bis: wege.length - 1, tonart, ausDemStueck: false }
 }
 
 function hakelstelle({ xml, tonart, haken, variante }: AufwaermWunsch): Aufwaermuebung | undefined {
@@ -256,6 +306,6 @@ function hakelstelle({ xml, tonart, haken, variante }: AufwaermWunsch): Aufwaerm
 }
 
 // Jede dritte Übung ist für die leise linke Hand
-const ALLE = [fuenfFinger, balance(0), begleitmuster, tonleiter, balance(1), hakelstelle, dreiklang, balance(2), rhythmus]
+const ALLE = [fuenfFinger, balance(0), motiv, begleitmuster, balance(1), tonleiter, hakelstelle, balance(2), dreiklang, rhythmus]
 /** Welche Übungen gerade möglich sind, in der Reihenfolge, in der sie sich abwechseln */
 export const aufwaermen = (w: AufwaermWunsch): Aufwaermuebung[] => ALLE.flatMap((f) => f(w) ?? [])

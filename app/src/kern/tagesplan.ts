@@ -15,7 +15,7 @@ export interface Lage {
 }
 export const alleStuecke = (l: Lage): StueckLage[] => [...(l.aktuell ? [l.aktuell] : []), ...(l.reifend ?? []), ...l.fertig]
 
-export type Teil = 'lesen' | 'aufwaermen' | 'repertoire' | 'testen' | 'neues' | 'amStueck'
+export type Teil = 'aufwaermen' | 'repertoire' | 'testen' | 'neues' | 'amStueck'
 export interface Planteil { teil: Teil; /** Sekunden Übezeit, bei denen dieser Teil endet */ bis: number }
 export interface Tag {
   datum: string
@@ -46,7 +46,7 @@ interface Frei {
   /** Das neue Stück kam heute noch gar nicht dran und geht deshalb allem anderen vor */
   neuZuerst?: boolean
 }
-export type Aufgabe = StueckAufgabe | { art: 'lesen' } | { art: 'aufwaermen' }
+export type Aufgabe = StueckAufgabe | { art: 'aufwaermen' }
 
 const sekundenVon = (s: StueckLage): number => s.stellen[(s.lern.repertoire?.stelle ?? 0) % Math.max(1, s.stellen.length)]?.sekunden ?? T.ausschnitt
 const nachTermin = (a: StueckLage, b: StueckLage) => (a.lern.repertoire?.faellig ?? '').localeCompare(b.lern.repertoire?.faellig ?? '')
@@ -60,17 +60,19 @@ export function planeTag(l: Lage): Tag {
   if (!l.aktuell) {
     // Ohne aktuelles Stück füllt das Repertoire die Zeit
     repertoire = [...repertoire, ...l.fertig.filter((s) => !repertoire.includes(s)).sort(nachPause)]
-    teile.push(['lesen', T.lesen], ['aufwaermen', T.aufwaermen], ['repertoire', T.pflicht - T.lesen - T.aufwaermen])
+    teile.push(['aufwaermen', T.aufwaermen], ['repertoire', T.pflicht - T.aufwaermen])
   } else {
     const [a, b] = repertoire
-    repertoire = a ? (b && sekundenVon(a) + sekundenVon(b) <= T.repertoireHoechstens ? [a, b].slice(0, T.repertoireStuecke) : [a]) : []
-    const mehr = repertoire.length ? 0 : 60
-    const dauer = repertoire.length ? Math.min(T.repertoireHoechstens, Math.max(T.repertoire, Math.ceil(repertoire.reduce((n, s) => n + sekundenVon(s), 0) / 60) * 60)) : 0
-    teile.push(['lesen', T.lesen + mehr], ['aufwaermen', T.aufwaermen + mehr])
-    if (dauer) teile.push(['repertoire', dauer])
+    const stau = repertoire.length >= T.repertoireStau
+    repertoire = a ? (stau && b && sekundenVon(a) + sekundenVon(b) <= T.repertoireHoechstens ? [a, b].slice(0, T.repertoireStuecke) : [a]) : []
+    teile.push(['aufwaermen', T.aufwaermen])
+    if (repertoire.length) teile.push(['repertoire', Math.min(T.repertoireHoechstens, Math.max(T.repertoire, Math.ceil(repertoire.reduce((n, s) => n + sekundenVon(s), 0) / 60) * 60))])
     const rest = T.pflicht - teile.reduce((n, [, s]) => n + s, 0)
     if (l.reifend?.length) teile.push(['testen', T.testen], ['neues', rest - T.testen])
-    else if (amStueck(l.aktuell.lern, l.aktuell.id, 0)) teile.push(['neues', T.neues], ['amStueck', rest - T.neues])
+    else if (amStueck(l.aktuell.lern, l.aktuell.id, 0)) {
+      const ganz = Math.min(T.amStueck, Math.floor(rest / 180) * 60)
+      teile.push(['neues', rest - ganz], ['amStueck', ganz])
+    }
     else teile.push(['neues', rest])
   }
   let bis = 0
@@ -91,7 +93,6 @@ export function istErledigt(l: Lage, tag: Tag, p: Planteil): boolean {
   if (tag.geuebt < p.bis) return false
   const geuebt = (id: string) => !!tag.gemacht?.includes(id)
   switch (p.teil) {
-    case 'lesen':
     case 'aufwaermen': return true
     case 'repertoire': return tag.repertoire.every((id) => tag.gespielt.includes(id) || geuebt(id))
     case 'testen': return (l.reifend ?? []).every((s) => (s.lern.phase !== 'toene' && geuebt(s.id)) || fuerHeuteFertig(s.lern, l.heute))
@@ -136,7 +137,6 @@ export function naechsteAufgabe(l: Lage, alt: Tag): { aufgabe: Aufgabe; tag: Tag
 
 function imPlan(l: Lage, tag: Tag, p: Planteil): Aufgabe | undefined {
   switch (p.teil) {
-    case 'lesen': return { art: 'lesen' }
     case 'aufwaermen': return { art: 'aufwaermen' }
     case 'repertoire': {
       const s = tag.repertoire.filter((id) => !tag.gespielt.includes(id)).flatMap((id) => l.fertig.find((x) => x.id === id && x.stellen.length) ?? [])[0]
@@ -201,7 +201,7 @@ function frei(l: Lage, tag: Tag, alle: StueckLage[]): { aufgabe: Aufgabe; tag: T
 /** Merkt sich am Tag, was gerade gespielt wurde. `lern` ist der schon verbuchte Stand des Stücks. */
 export function verbucheTag(alt: Tag, a: Aufgabe, e: Uebungsergebnis, lern?: Lernstand): Tag {
   const tag = structuredClone(alt)
-  if (a.art === 'lesen' || a.art === 'aufwaermen') return tag
+  if (a.art === 'aufwaermen') return tag
   const z = a.zweck
   tag.gemacht = [...new Set([...tag.gemacht ?? [], a.stueck])]
   if (z.was === 'fehlertakt') {
