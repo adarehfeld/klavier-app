@@ -5,7 +5,7 @@
  * Der billigste Weg erklärt am besten, was ich gespielt habe. Am Ende ergibt er rückwärts gelesen die Bewertung.
  */
 
-import { alsTempo, merke, type Ergebnis, type Gespielt, type TaktFehler, type Treffer } from './bewerten'
+import { alsTempo, merke, merkeZier, type Ergebnis, type Gespielt, type TaktFehler, type Treffer } from './bewerten'
 import { umspielt, type Schritt, type Spielplan } from './spielplan'
 import { WERTE_HOEREN as W } from './werte'
 
@@ -78,8 +78,12 @@ export class Folger {
     for (let s = 0; s < n; s++) {
       const hier = schritte[s]!
       const ton = hier.toene.findIndex((t) => t.hoehe === g.hoehe)
+      let wert = Infinity
       const nimm = (k: number, von: number, art: Art, t: number, neuBenutzt: number, neuVorher: number, neuZeit: number) => {
-        if (k >= kosten[s]!) return
+        // Was an diesem Schritt noch fehlt, kostet später. Deshalb zählt es beim Vergleichen schon mit.
+        const w = k + Math.min(2, zaehle(hier, neuBenutzt)) * KOSTEN.tonFehlt
+        if (w >= wert) return
+        wert = w
         kosten[s] = k; benutzt[s] = neuBenutzt; vorher[s] = neuVorher; zeit[s] = neuZeit
         wege[s] = { von, art, ton: t }
       }
@@ -150,7 +154,8 @@ export class Folger {
     return !!hier && this.#letzte.has(this.#lage(hier))
   }
 
-  werteAus(): Ergebnis {
+  /** `vorgezaehlt`: Millisekunden je Teil, mit denen die App eingezählt hat */
+  werteAus(vorgezaehlt?: number): Ergebnis {
     const { schritte } = this.plan
     const fehler = new Map<number, TaktFehler>()
     const leer: Ergebnis = { fehler, gespielteTakte: new Set(), vollstaendig: false, richtigeToene: 0, alleToene: 0, treffer: [] }
@@ -209,7 +214,7 @@ export class Folger {
     let richtig = 0
     let alle = 0
     const gespielteTakte = new Set<number>()
-    const alleMs: number[] = []
+    const alleMs: Probe[] = []
     laeufe.forEach((l, li) => {
       const letzterLauf = li === laeufe.length - 1
       // Fehlende Töne am Anfang des Takts gehören dazu, wenn ich nicht mitten im Takt neu angesetzt habe
@@ -230,6 +235,7 @@ export class Folger {
       }
       alleMs.push(...this.#rhythmus(l.zeiten, fehler))
     })
+    merkeZier(fehler, this.plan, [...treffer.values()], this.gespielt)
     // Im Werk mit mehreren Stücken: Ein Stück, das ich nur kurz angespielt habe, wird nicht bewertet
     const teilVon = new Map(schritte.map((x) => [x.takt, x.teil] as const))
     const takteJe = (teil: number, aus: Iterable<number>) => [...aus].filter((t) => teilVon.get(t) === teil).length
@@ -239,17 +245,18 @@ export class Folger {
     }
     const raus = new Set([...teilVon.keys()].filter(weg))
     for (const t of raus) { fehler.delete(t); gespielteTakte.delete(t) }
-    const mitte = median(alleMs)
+    const mitte = median(alleMs.map((p) => p.ms))
     const letzterSchritt = schritte[letzte]!
     return {
       fehler, gespielteTakte, richtigeToene: richtig, alleToene: alle, treffer: [...treffer.values()].filter((t) => !raus.has(schritte[t.schritt]!.takt)),
       vollstaendig: letzterSchritt.takt === schritte.at(-1)!.takt && this.plan.folge.every((t) => gespielteTakte.has(t)),
       tempo: mitte ? alsTempo(this.plan, mitte) : undefined,
+      tempoBefunde: haeltTempo(this.plan, alleMs.filter((p) => !raus.has(schritte[p.schritt]!.takt)), vorgezaehlt),
     }
   }
 
   /** Vergleicht jeden Abstand mit dem Tempo der Umgebung. Fermaten, Ritardando und Schlusstakt zählen nicht. */
-  #rhythmus(zeiten: Map<number, number>, fehler: Map<number, TaktFehler>): number[] {
+  #rhythmus(zeiten: Map<number, number>, fehler: Map<number, TaktFehler>): Probe[] {
     const { schritte, rubato } = this.plan
     const orte = [...zeiten.keys()].sort((a, b) => a - b)
     const abstaende: { i: number; soll: number; ist: number; frei: boolean }[] = []
@@ -260,14 +267,14 @@ export class Folger {
       const frei = dazwischenFermate || [...this.#pausen].some((x) => a <= x && x <= b) || rubato.has(schritte[b]!.takt) || rubato.has(schritte[b]!.takt - 1) || this.#schluss.has(schritte[b]!.takt) || schritte[a]!.teil !== schritte[b]!.teil
       if (soll > 0) abstaende.push({ i: b, soll, ist: zeiten.get(b)! - zeiten.get(a)!, frei })
     }
-    const ms: number[] = []
+    const ms: Probe[] = []
     let ausgleich = 0 // Nach einem verspäteten Ton ist der nächste Abstand zu kurz, das ist kein zweiter Fehler
     abstaende.forEach((x, k) => {
       if (x.frei) return
       const umgebung = abstaende.slice(Math.max(0, k - 6), k + 7).filter((y) => !y.frei && schritte[y.i]!.teil === schritte[x.i]!.teil)
       if (umgebung.length < 4) return
       const m = median(umgebung.flatMap((y) => Array<number>(Math.max(1, Math.round(y.soll / 24))).fill(y.ist / y.soll)))!
-      ms.push(x.ist / x.soll)
+      ms.push({ schritt: x.i, ms: x.ist / x.soll, soll: x.soll })
       const roh = x.ist - m * x.soll
       const erlaubt = Math.max(W.toleranz, W.toleranzAnteil * m * x.soll)
       const zuviel = Math.sign(roh) === -Math.sign(ausgleich) ? Math.sign(roh) * Math.max(0, Math.abs(roh) - Math.abs(ausgleich)) : roh
@@ -277,6 +284,32 @@ export class Folger {
     })
     return ms
   }
+}
+
+/** Ein Abstand zwischen zwei Anschlägen: Millisekunden je Teil */
+interface Probe { schritt: number; ms: number; soll: number }
+/** Mein Tempo in den ersten drei Takten gilt bis zum Ende. Ein einzelner unruhiger Takt zählt nicht, erst zwei hintereinander. */
+function haeltTempo(plan: Spielplan, proben: Probe[], vorgezaehlt?: number): NonNullable<Ergebnis['tempoBefunde']> {
+  const raus: NonNullable<Ergebnis['tempoBefunde']> = []
+  const ort = (p: Probe) => plan.schritte[p.schritt]!
+  // Lange Noten sagen mehr über das Tempo als kurze
+  const tempo = (w: Probe[]) => (w.length < 3 ? undefined : median(w.flatMap((p) => Array<number>(Math.max(1, Math.round(p.soll / 24))).fill(p.ms))))
+  const wie = (q: number) => (q > 1 + W.tempoHalten ? 'langsamer' : q < 1 - W.tempoHalten ? 'schneller' : '')
+  const teile = [...new Set(proben.map((p) => ort(p).teil))]
+  for (const teil of teile) {
+    const hier = proben.filter((p) => ort(p).teil === teil)
+    const folgen = [...new Set(hier.map((p) => ort(p).folge))].sort((a, b) => a - b)
+    const erste = folgen[0]!
+    const anfang = tempo(hier.filter((p) => ort(p).folge <= erste + 2))
+    if (!anfang) continue
+    const start = vorgezaehlt && teil === plan.schritte[0]!.teil ? wie(anfang / vorgezaehlt) : ''
+    if (start) raus.push({ takt: plan.folge[erste]!, text: `${start} als eingezählt`, schwankt: false })
+    const lage = folgen.filter((f) => f > erste + 2).map((f) => ({ f, wie: wie((tempo(hier.filter((p) => Math.abs(ort(p).folge - f) <= 1)) ?? anfang) / anfang) }))
+    lage.forEach((x, i) => {
+      if (x.wie && lage[i + 1]?.wie === x.wie && lage[i - 1]?.wie !== x.wie) raus.push({ takt: plan.folge[x.f]!, text: `ab hier ${x.wie}`, schwankt: true })
+    })
+  }
+  return raus
 }
 
 const zaehle = (s: Schritt, b: number): number => { let n = 0; for (let i = 0; i < s.toene.length; i++) if (!(b & (1 << i))) n++; return n }

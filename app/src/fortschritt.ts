@@ -2,12 +2,12 @@
 
 import { spielstellen, teileEin, type Stelle } from './kern/einteilen'
 import type { Leseschwaechen } from './kern/lesen'
-import { beginneStueck, genugGespielt, neuerTag, passeAn, verbucheDurchspielen, verbucheRepertoire, type Lernstand, type Uebungsergebnis } from './kern/lernen'
+import { beginneStueck, genugGespielt, neuerTag, passeAn, reif, verbucheDurchspielen, verbucheRepertoire, type Lernstand, type Uebungsergebnis } from './kern/lernen'
 import { liesXml } from './kern/partitur'
 import { vorgaenger } from './kern/spielplan'
 import { planeTag, type Lage, type StueckLage, type Tag } from './kern/tagesplan'
 import { aendereAlles, lies } from './speicher'
-import { aendere, aktuelles, liesNoten, stueck, stuecke, tempoVon, type Stueck } from './stuecke'
+import { aendere, begonnene, liesNoten, stueck, stuecke, tempoVon, type Stueck } from './stuecke'
 
 /** `warmNr` zählt die Durchgänge beim Aufwärmen, `leseNr` die beim Notenlesen */
 export interface Allgemein { warmNr: number; lesen: Leseschwaechen; leseNr: number }
@@ -58,15 +58,21 @@ async function fertigesStueck(s: Stueck, tag: string): Promise<StueckLage | unde
 
 export async function ladeLage(tag = heute()): Promise<Lage> {
   let aktuell: StueckLage | undefined
-  for (let s = aktuelles(); s; s = aktuelles()) {
+  const reifend: StueckLage[] = []
+  for (const s of begonnene()) {
+    // Ein neues Stück beginnt erst, wenn kein anderes mehr zu lernen ist
+    if (s.stand === 'offen' && aktuell) break
     const lern = await lernstand(s, tag)
-    if (lern.phase !== 'fertig') { aktuell = { id: s.id, lern, stellen: [] }; break }
-    // Die letzten Übetage sind vorbei, das nächste Stück rückt nach
-    await aendere(s.id, { stand: 'fertig', fertigAm: tag }, { [`lern:${s.id}`]: lern })
+    // Die letzten Übetage sind vorbei
+    if (lern.phase === 'fertig') await aendere(s.id, { stand: 'fertig', fertigAm: tag }, { [`lern:${s.id}`]: lern })
+    else if (reif(lern)) reifend.push({ id: s.id, lern, stellen: [] })
+    else aktuell ??= { id: s.id, lern, stellen: [] }
   }
+  // Gibt es kein nächstes Stück, geht es mit dem letzten ohne Ende weiter
+  aktuell ??= reifend.pop()
   const fertig: StueckLage[] = []
   for (const s of stuecke()) if (s.stand === 'fertig') { const f = await fertigesStueck(s, tag); if (f) fertig.push(f) }
-  return { heute: tag, aktuell, fertig }
+  return { heute: tag, aktuell, reifend, fertig }
 }
 
 export async function ladeTag(l: Lage): Promise<Tag> {

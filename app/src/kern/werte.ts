@@ -26,6 +26,10 @@ export const WERTE_HOEREN = {
   stilleMittendrin: 15000,
   /** Zeit zum Hinlegen der Hände vor dem Vorzähler */
   haendeHinlegen: 3000,
+  /** Beim Durchspielen brauche ich länger, um mich zu orientieren */
+  orientieren: 7000,
+  /** So weit darf das Tempo unterwegs vom Anfang abweichen, und der Anfang vom Vorzähler */
+  tempoHalten: 0.12,
 }
 
 /** Alle Zahlen der Übemethode und des Tagesplans. Zeiten in Sekunden, wenn nichts anderes dasteht. */
@@ -54,10 +58,15 @@ export const WERTE_UEBEN = {
   /** Klappt es nach so vielen Übetagen nicht, geht es trotzdem weiter */
   hoechstensTageGanz: 10,
   hoechstensTageAusdruck: 5,
+  /** So oft wird das ganze Stück an einem Tag höchstens gespielt, dann geht es mit dem nächsten Stück weiter */
+  ganzAmTag: 3,
+  ausdruckAmTag: 2,
 }
 export const WERTE_TAG = {
   pflicht: 900,
   lesen: 60, aufwaermen: 120, repertoire: 120, neues: 420, amStueck: 180,
+  /** So lange wird an den folgenden Tagen geprüft, was ich zuletzt erarbeitet habe */
+  testen: 240,
   repertoireHoechstens: 240,
   repertoireStuecke: 2,
   /** Längere Stücke kommen im Repertoire in Ausschnitten */

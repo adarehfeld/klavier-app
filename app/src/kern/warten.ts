@@ -1,13 +1,14 @@
 /** Die Noten warten: Es geht erst weiter, wenn die richtigen Töne zusammen erklingen. */
 
 import { umspielt, type Schritt, type SollTon } from './spielplan'
-import { WERTE_HOEREN as W } from './werte'
+import { WERTE_AUSDRUCK, WERTE_HOEREN as W } from './werte'
+import { gehoertZu, zierGespielt, zierText } from './zier'
 
 export type Antwort =
   | { art: 'weiter' }                       // Schritt geschafft
   | { art: 'teil' }                         // richtiger Ton, der Akkord ist noch nicht vollständig
   | { art: 'egal' }                         // Verzierung oder schon gespielter Ton
-  | { art: 'falsch'; hilfe: boolean }       // Gesuchtes wird orange, ab dem dritten Mal mit Hilfe
+  | { art: 'falsch'; hilfe: boolean; zier?: string } // Gesuchtes wird orange, ab dem dritten Mal mit Hilfe
   | { art: 'zurueck' }                      // gefunden, jetzt ab dem vorherigen Takt flüssig darüber
   | { art: 'ende'; richtig: boolean }
 
@@ -22,6 +23,8 @@ export class Warten {
   readonly fehler = new Map<number, number>()
   #versuche = 0
   #an = new Map<number, number>()
+  /** Alles, was an diesem Schritt schon klang, für die Verzierungen */
+  #gehoert: { hoehe: number; zeit: number }[] = []
 
   /** Beim Notenlesen geht es nach einer Korrektur einfach weiter */
   readonly #ohneZurueck: boolean
@@ -52,10 +55,21 @@ export class Warten {
     if (v && v.zier.toene.has(hoehe) && zeit - v.zeit < W.zierAbstand && !s.toene.some((t) => t.hoehe === hoehe)) {
       this.stelle--
       this.#an.clear()
+      this.#gehoert = []
       this.nachklang = { toene: v.zier.toene, zeit }
       return { art: 'egal' }
     }
+    this.#gehoert.push({ hoehe, zeit })
     if (!s.toene.some((t) => t.hoehe === hoehe)) {
+      const v = s.zier?.find((z) => z.art === 'vorschlag' && z.toene.includes(hoehe) && this.#an.has(z.hoehe))
+      if (v) {
+        // Fast gleichzeitig mit dem Ton ist gut, danach ist es kein Vorschlag mehr
+        if (this.#an.size === s.toene.length && !this.#fehlt) return this.#geschafft(zeit, undefined)
+        if (zeit - this.#an.get(v.hoehe)! > WERTE_AUSDRUCK.zierGleichzeitig) { const a = this.#falsch(); this.#gehoert = [{ hoehe, zeit }]; return a }
+      }
+      // Der Nachbarton ist oft auch die nächste Note: Bin ich schon weitergegangen, fehlt die Verzierung
+      const offen = this.#an.size === s.toene.length ? this.#fehlt : undefined
+      if (offen && zeit - this.#an.get(offen.hoehe)! > W.zierAbstand && this.schritte[this.stelle + 1]?.toene.some((t) => t.hoehe === hoehe) && !gehoertZu(offen, hoehe)) { this.#gehoert.pop(); return this.#falsch() }
       if (s.erlaubt.includes(hoehe) || (this.stelle && this.schritte[this.stelle - 1]!.erlaubt.includes(hoehe))) return { art: 'egal' }
       if (dazu && (zier !== this.#geerbt || gleichDanach)) return { art: 'egal' }
       return this.#falsch()
@@ -63,18 +77,25 @@ export class Warten {
     this.#an.set(hoehe, zeit)
     // Zu früh angeschlagene Akkordtöne zählen nicht mehr
     let verfallen = false
-    for (const [h, t] of this.#an) if (zeit - t > W.akkordfenster) { this.#an.delete(h); if (!zier?.toene.has(h)) verfallen = true }
+    const fenster = s.zier ? WERTE_AUSDRUCK.zierNachher : W.akkordfenster
+    for (const [h, t] of this.#an) if (zeit - t > fenster) { this.#an.delete(h); if (!zier?.toene.has(h)) verfallen = true }
     if (verfallen) return this.#falsch(true)
-    if (this.#an.size < s.toene.length) return { art: 'teil' }
+    if (this.#an.size < s.toene.length || this.#fehlt) return { art: 'teil' }
     return this.#geschafft(zeit, gleichDanach ? zier : undefined)
   }
 
+  /** Die Verzierung, die an diesem Schritt noch fehlt */
+  get #fehlt() { return this.jetzt?.zier?.find((z) => !zierGespielt(z, this.#gehoert)) }
+
   #falsch(nurVersetzt = false): Antwort {
+    // Stimmten die Töne schon, war es die Verzierung
+    const z = !nurVersetzt && this.#an.size === this.jetzt!.toene.length ? this.#fehlt : undefined
+    const zier = z && zierText(z, this.#gehoert)
     if (!this.#versuche) this.korrekturen++
     this.#versuche++
     this.fehler.set(this.stelle, (this.fehler.get(this.stelle) ?? 0) + 1)
-    if (!nurVersetzt) this.#an.clear()
-    return { art: 'falsch', hilfe: this.#versuche >= W.hilfeNach }
+    if (!nurVersetzt) { this.#an.clear(); this.#gehoert = [] }
+    return { art: 'falsch', hilfe: this.#versuche >= W.hilfeNach, ...(zier ? { zier } : {}) }
   }
 
   #geschafft(zeit: number, vielleicht: Nachklang | undefined): Antwort {
@@ -84,6 +105,7 @@ export class Warten {
     if (vielleicht && !korrigiert) this.#vorlaeufig = { zeit, zier: vielleicht }
     this.#versuche = 0
     this.#an.clear()
+    this.#gehoert = []
     if (korrigiert && !this.#ohneZurueck) {
       const takt = this.jetzt!.folge
       const ziel = this.schritte.findIndex((x) => x.folge >= takt - 1)
@@ -100,6 +122,7 @@ export class Warten {
     this.#versuche = 0
     this.#vorlaeufig = undefined
     this.#an.clear()
+    this.#gehoert = []
     this.fehler.clear()
   }
 }

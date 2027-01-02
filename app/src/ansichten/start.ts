@@ -7,7 +7,7 @@ import { weckeKlang } from '../klang'
 import { pianoDa, verbindePiano } from '../klavier'
 import { el, fehlertext, knopf, zeige } from '../oberflaeche'
 import { sicherungFaellig } from '../sicherung'
-import { aktuelles, stueck, stuecke } from '../stuecke'
+import { begonnene, stueck, stuecke } from '../stuecke'
 import { neuesStueck } from './anlegen'
 import { bibliothek } from './bibliothek'
 import { kalibrieren, ladeBereiche } from './kalibrieren'
@@ -20,6 +20,7 @@ async function beschrifte(l: Lage, tag: Tag, p: Planteil): Promise<string> {
     case 'lesen': return 'Noten lesen'
     case 'aufwaermen': return 'Aufwärmen'
     case 'repertoire': return `Repertoire: ${tag.repertoire.flatMap((id) => stueck(id)?.titel ?? []).slice(0, 2).join(', ')}`
+    case 'testen': return `Prüfen: ${(l.reifend ?? []).flatMap((s) => stueck(s.id)?.titel ?? []).slice(0, 2).join(', ')}`
     case 'amStueck': return 'Alles am Stück'
     case 'neues': {
       const { id, lern } = l.aktuell!
@@ -63,7 +64,7 @@ export async function start(rahmen: HTMLElement): Promise<void | (() => void)> {
     lage = await ladeLage()
     tag = await ladeTag(lage)
   } catch (f) { fehler = fehlertext(f) }
-  const s = aktuelles()
+  const s = lage?.aktuell ? stueck(lage.aktuell.id) : begonnene()[0]
   const inArbeit = stuecke().some((x) => x.anlage)
   const fertig = stuecke().filter((x) => x.stand === 'fertig').length
   const titel = el('div', { className: 'titelblatt' })
@@ -76,7 +77,7 @@ export async function start(rahmen: HTMLElement): Promise<void | (() => void)> {
     rahmen.append(titel, await inhalt(lage, tag))
     mitte.append(knopf(tag.geuebt >= 1 ? 'Weiter' : 'Anfangen', () => { weckeKlang(); return beginne() }, 'haupt gross'))
     // Es soll immer etwas zum Weiterlernen da sein
-    const weitere = stuecke().some((x) => x.id !== s?.id && !x.anlage && x.stand !== 'fertig')
+    const weitere = stuecke().some((x) => x.id !== s?.id && !x.anlage && x.stand === 'offen')
     if (!weitere && (!lage.aktuell || istLetzterAbschnitt(lage.aktuell.lern))) mitte.append(naechstes())
   }
   else if (inArbeit) mitte.append(knopf('Weiter anlegen', () => zeige(bibliothek), 'haupt gross'))

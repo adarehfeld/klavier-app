@@ -7,6 +7,7 @@
 import type { Gespielt, Treffer } from './bewerten'
 import { istPause, kind, kinder, system, takteVon, teileVon, zerlege, type Ereignis } from './partitur'
 import type { Hand, Schritt, SollTon, Spielplan, Zier } from './spielplan'
+import { fehlendeZier } from './zier'
 import { melodieAusTakt, type Melodie } from './tempo'
 import { WERTE_AUSDRUCK as W, WERTE_VORSPIEL as V } from './werte'
 
@@ -428,32 +429,17 @@ export function bewerteAusdruck(w: AusdruckWunsch): Ausdruck {
   })
   for (const [takt, x] of pedalTakte) if (x.falsch * 2 > x.alle) melde('pedal', [takt, takt], [takt, Math.min(takt + 1, Math.max(...plan.folge))], 'Pedal wie notiert', 0.5 + 0.5 * (x.falsch / x.alle))
 
-  // Verzierungen: Kamen die richtigen Nebentöne, kurz vor oder gleich nach dem Ton?
   if (w.gespielt) {
-    const benutzt = new Set(w.treffer.map((t) => t.g))
-    const uebrig = w.gespielt.filter((g) => !benutzt.has(g))
     const teile = teileVon(xml)
-    schritte.forEach((s) => {
-      for (const z of s.zier ?? []) {
-        const haupt = gespielt.get(s.toene.find((t) => t.hoehe === z.hoehe)!)?.g
-        if (!haupt) continue
-        geprueft.add('verzierung')
-        const nah = uebrig.filter((g) => g.zeit > haupt.zeit - W.zierVorher && g.zeit < haupt.zeit + (z.art === 'vorschlag' ? W.zierGleichzeitig : W.zierNachher))
-        // Ob Halbton oder Ganzton, bleibt offen: Ein kleines Vorzeichen über der Verzierung kennt die App nicht
-        const da = (um: 1 | -1) => nah.some((g) => (g.hoehe - z.hoehe) * um >= 1 && (g.hoehe - z.hoehe) * um <= 2)
-        const gut = z.art === 'vorschlag' ? z.toene.every((h) => nah.some((g) => g.hoehe === h)) : z.art === 'mordent' ? da(-1) : z.art === 'doppelschlag' ? da(1) && da(-1) : da(1)
-        if (gut) continue
-        const name = ZIERNAME[z.art]
-        const verkehrt = z.art === 'mordent' ? da(1) : z.art !== 'vorschlag' && z.art !== 'doppelschlag' && da(-1)
-        melde('verzierung', [s.takt, s.takt], [Math.max(teile[s.teil]!.von, plan.folge[0]!, s.takt - 1), s.takt], verkehrt ? `${name} mit dem Ton ${z.art === 'mordent' ? 'darunter' : 'darüber'}` : `${name} fehlt`, 0.6)
-      }
-    })
+    if (schritte.some((s) => s.zier?.some((z) => gespielt.has(s.toene.find((t) => t.hoehe === z.hoehe)!)))) geprueft.add('verzierung')
+    for (const f of fehlendeZier(plan, w.treffer, w.gespielt)) {
+      const s = schritte[f.schritt]!
+      melde('verzierung', [s.takt, s.takt], [Math.max(teile[s.teil]!.von, plan.folge[0]!, s.takt - 1), s.takt], f.text, 0.6)
+    }
   }
 
   return { befunde: zusammengefasst(befunde).sort((a, b) => b.schwere - a.schwere), geprueft }
 }
-
-const ZIERNAME: Record<Zier['art'], string> = { vorschlag: 'Vorschlag', mordent: 'Mordent', prall: 'Pralltriller', triller: 'Triller', doppelschlag: 'Doppelschlag' }
 
 const teilVon = (xml: Document, takt: number) => teileVon(xml).findIndex((t) => takt >= t.von && takt <= t.bis)
 

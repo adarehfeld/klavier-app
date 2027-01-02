@@ -62,6 +62,10 @@ export interface Lernstand {
   vorher?: Record<string, string>
   /** Versuche von heute an einzelnen Takten, damit ein schwieriger Takt nicht alles andere aufhält */
   heute?: { tag: string; versuche: Record<string, number> }
+  /** Wie oft heute das ganze Stück dran war */
+  ganzHeute?: { tag: string; ganz: number; ausdruck: number }
+  /** Erarbeitet: Das nächste Stück darf beginnen, dieses wird an den folgenden Tagen geprüft */
+  reif?: boolean
 }
 
 export type Zweck =
@@ -89,6 +93,8 @@ export interface Uebungsergebnis {
   /** Nur beim Durchspielen */
   gespielteTakte?: string[]
   vollstaendig?: boolean
+  /** Das Tempo blieb nicht bis zum Ende gleich */
+  schwankt?: boolean
   /** Repertoire: Es war weniger als die Hälfte, das zählt nicht als Wiederholen */
   abgebrochen?: boolean
   richtigeToene?: number
@@ -221,6 +227,17 @@ export function ausdrucksAufgabe(l: Lernstand, stueck: string): StueckAufgabe | 
   const s = l.ausdruck?.stelle
   return s && { art: s.vorgespielt ? 'ausdruck' : 'anhoeren', stueck, takte: s.uebe, anteil: 1, zweck: { was: 'ausdrucksstelle', merkmal: s.merkmal } }
 }
+/** Ist das Stück erarbeitet, sodass daneben schon das nächste beginnen kann? */
+export const reif = (l: Lernstand): boolean => l.phase === 'ausdruck' || !!l.reif || (!aktuellerAbschnitt(l) && Object.values(l.teile).every((t) => t.perfekt.length > 0))
+/** Für heute ist hier alles getan: Jedes Stück war einmal perfekt, oder das Ganze war oft genug dran */
+export function fuerHeuteFertig(l: Lernstand, heute: string): boolean {
+  const a = naechsterSchritt(l, '', heute)
+  if (!a) return true
+  const n = l.ganzHeute?.tag === heute ? l.ganzHeute : undefined
+  const teile = Object.keys(l.teile).length
+  if (a.zweck.was === 'ausdruck') return (n?.ausdruck ?? 0) >= W.ausdruckAmTag * teile
+  return a.zweck.was === 'ganz' && ((n?.ganz ?? 0) >= W.ganzAmTag * teile || rang(l, l.teile[a.zweck.teil]!, heute) > 0)
+}
 /** Zuerst Stücke, die noch nicht sitzen und heute noch nicht perfekt waren */
 const rang = (l: Lernstand, t: { perfekt: string[] }, heute: string) => (l.phase === 'ausdruck' ? 0 : t.perfekt.length >= W.perfektTage ? 2 : t.perfekt.includes(heute) ? 1 : 0)
 
@@ -237,7 +254,7 @@ export function amStueck(l: Lernstand, stueck: string, runde: number): StueckAuf
     else laeufe.push([a])
   })
   const lauf = laeufe[runde % laeufe.length]!
-  return { art: 'durchspielen', stueck, takte: [lauf[0]!.takte[0]!, lauf.at(-1)!.takte.at(-1)!], zweck: { was: 'amStueck' } }
+  return { art: 'durchspielen', stueck, takte: [lauf[0]!.takte[0]!, lauf.at(-1)!.takte.at(-1)!], anteil: W.tempo.verbinden, zweck: { was: 'amStueck' } }
 }
 
 /** `zurueck`: Es geht einen Schritt zurück, weil etwas nicht klappte */
@@ -354,7 +371,7 @@ function verbucheAusdruck(l: Lernstand, z: Zweck, e: Uebungsergebnis, heute: str
   let moeglich = e.ausdruck
   if (z.was === 'ausdruck') {
     a.offen[z.teil] = auffaellig
-    if (e.vollstaendig && !e.fehler.length && !auffaellig.length && !a.bestanden.includes(z.teil)) a.bestanden.push(z.teil)
+    if (e.vollstaendig && !e.fehler.length && !e.schwankt && !auffaellig.length && !a.bestanden.includes(z.teil)) a.bestanden.push(z.teil)
   } else {
     // Im Repertoire kommt nur wieder dran, was damals offen blieb
     const offen = new Set(Object.values(a.offen).flat())
@@ -392,7 +409,7 @@ export function verbucheDurchspielen(alt: Lernstand, aufgabe: Pick<StueckAufgabe
     const t = l.teile[z.teil]
     if (t) {
       t.zuletzt = Math.max(0, ...Object.values(l.teile).map((x) => x.zuletzt)) + 1
-      const sauber = !!e.vollstaendig && !e.fehler.length
+      const sauber = !!e.vollstaendig && !e.fehler.length && !e.schwankt
       if (z.was === 'ganz') {
         // War es gleich im Zieltempo fehlerfrei, zählt das schon
         if (sauber) t.stufe = 1
@@ -401,10 +418,13 @@ export function verbucheDurchspielen(alt: Lernstand, aufgabe: Pick<StueckAufgabe
     }
     const tage = z.was === 'ganz' ? l.tageGanz : l.tageAusdruck
     if (!tage.includes(heute)) tage.push(heute)
+    if (l.ganzHeute?.tag !== heute) l.ganzHeute = { tag: heute, ganz: 0, ausdruck: 0 }
+    l.ganzHeute[z.was]++
     if (z.was === 'ganz' && Object.values(l.teile).every((x) => x.perfekt.length >= W.perfektTage)) l.phase = 'ausdruck'
   }
   if (z) verbucheAusdruck(l, z, e, heute)
   if (l.phase === 'ausdruck' && z?.was === 'ausdruck' && Object.keys(l.teile).every((t) => l.ausdruck?.bestanden.includes(t))) return schliesseAb(l, heute)
+  if (!l.reif && fuerHeuteFertig(l, heute)) l.reif = true
   return l
 }
 

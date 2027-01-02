@@ -4,6 +4,7 @@ import type { Spielplan } from './spielplan'
 import { schlag } from './spielplan'
 import { VIERTEL } from './partitur'
 import { WERTE_HOEREN as W } from './werte'
+import { fehlendeZier } from './zier'
 
 /** `ende` kommt beim Loslassen dazu */
 export interface Gespielt { hoehe: number; zeit: number; staerke: number; ende?: number }
@@ -15,7 +16,11 @@ export interface TaktFehler {
   zusatz: number
   rhythmus: boolean
   gestockt: boolean
+  /** Fehlende Verzierungen: Kennung der Note und was fehlt */
+  zier?: Map<string, string>
 }
+/** Die Noten, die orange werden */
+export const auffaelligeNoten = (f: TaktFehler): Set<string> => new Set([...f.noten, ...f.zier?.keys() ?? []])
 export interface Ergebnis {
   /** Schlüssel ist die Stelle des Takts in der Datei */
   fehler: Map<number, TaktFehler>
@@ -26,12 +31,18 @@ export interface Ergebnis {
   treffer: Treffer[]
   /** Schläge pro Minute, wenn messbar */
   tempo?: number
+  /** Takte, ab denen ich das Tempo nicht gehalten habe. `schwankt` ist falsch, wenn nur der Vorzähler nicht getroffen ist. */
+  tempoBefunde?: { takt: number; text: string; schwankt: boolean }[]
 }
 
 export function merke(e: Map<number, TaktFehler>, takt: number): TaktFehler {
   let f = e.get(takt)
   if (!f) e.set(takt, f = { noten: new Set(), zusatz: 0, rhythmus: false, gestockt: false })
   return f
+}
+
+export function merkeZier(e: Map<number, TaktFehler>, plan: Spielplan, treffer: Treffer[], gespielt: Gespielt[]): void {
+  for (const f of fehlendeZier(plan, treffer, gespielt)) (merke(e, plan.schritte[f.schritt]!.takt).zier ??= new Map()).set(f.id, f.text)
 }
 
 /** Tempotraining: Das Metronom gibt die Zeit vor. `beginn` ist der Zeitpunkt des ersten Schlags, `ms` die Dauer eines Teils. */
@@ -81,6 +92,7 @@ export function bewerteTempo(plan: Spielplan, gespielt: Gespielt[], beginn: numb
     const erlaubt = plan.schritte.some((s) => s.erlaubt.length && Math.abs(s.zeit - teil) * ms < 1200 && (s.erlaubt.includes(g.hoehe) || s.toene.some((t) => t.hoehe === g.hoehe)))
     if (nah && !erlaubt) merke(fehler, nah.takt).zusatz++
   }
+  merkeZier(fehler, plan, treffer, gespielt)
   return { fehler, gespielteTakte: new Set(plan.schritte.map((s) => s.takt)), vollstaendig: true, richtigeToene: richtig, alleToene: alle, treffer }
 }
 

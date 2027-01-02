@@ -1,12 +1,13 @@
 /** Ein Stück oder ein Teil davon durchspielen: Die App hört zu, blättert mit und zeigt erst danach, was auffiel. */
 
 import { bewerteAusdruck, lautstaerkelinie, type Ausdruck, type AusdruckWunsch, type Pedalweg } from '../kern/ausdruck'
-import type { Ergebnis, Gespielt } from '../kern/bewerten'
+import { auffaelligeNoten, type Ergebnis, type Gespielt } from '../kern/bewerten'
 import { Folger } from '../kern/folgen'
-import type { Spielplan } from '../kern/spielplan'
+import { schlag, type Spielplan } from '../kern/spielplan'
 import { bildeBloecke, blaettere, type Haelften } from '../kern/umblaettern'
 import { anmerkungen } from '../kern/urteil'
 import { WERTE_HOEREN } from '../kern/werte'
+import { schlage } from '../klang'
 import { beiVerbindung, hoere, pianoDa } from '../klavier'
 import { el, knopf } from '../oberflaeche'
 import { beschrifte, loescheFehler, raeumeUnten, setze, zeigeFehler, zeigeLautstaerke, type Zeile } from '../satz'
@@ -28,6 +29,8 @@ export interface BlattWunsch {
   komponist: string
   /** Im Werk mit mehreren Stücken nach jedem Stück anhalten */
   jeTeil: boolean
+  /** Millisekunden je Teil. Die App zählt in diesem Tempo ein, sobald ich Zeit hatte, die Hände hinzulegen. */
+  einzaehlen?: number
   /** Soll auch der Ausdruck bewertet und gezeigt werden? */
   ausdruck?: Pick<AusdruckWunsch, 'xml' | 'melodie' | 'bereiche' | 'abschnitte'>
   /** Nach dem Spielen. Zurück kommt der Knopf unten rechts oder nichts, wenn es von selbst weitergeht. */
@@ -113,20 +116,46 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
     zeigeKnopf()
     const s = plan.schritte[start]
     zeigeSeite(s ? Math.floor(blockVon(zeileVon(s.takt)) / 2) : 0)
+    zaehleEin()
+  }
+
+  // Einzählen ------------------------------------------------------------------
+  let absagen: (() => void)[] = []
+  /** Was vorher klingt, ist Probieren und zählt nicht */
+  let hoertAb = 0
+  /** Frühestens dann beginnt der Vorzähler */
+  let fruehestens = 0
+  const still = () => { for (const f of absagen) f(); absagen = [] }
+  const zaehleEin = (warte = WERTE_HOEREN.orientieren) => {
+    still()
+    const ms = o.einzaehlen
+    if (!ms || ergebnis || folger.gespielt.length) return
+    hoertAb = Infinity
+    if (angehalten || !pianoDa()) return
+    const u = plan.umstaende[plan.folge[0]!]!
+    // Ein ganzer Takt. Beginnt das Stück mit einem Auftakt, zählt die App bis dorthin weiter.
+    const vorlauf = u.soll + Math.max(0, u.soll - (plan.anfaenge[1] ?? plan.laenge))
+    const ab = performance.now() + warte
+    fruehestens = ab
+    for (let t = 0; t < vorlauf - 0.01; t += schlag(u)) absagen.push(schlage(ab + t * ms, Math.abs(t % u.soll) < 0.01))
+    hoertAb = ab + vorlauf * ms - Math.min(WERTE_HOEREN.suchfenster, (schlag(u) * ms) / 2)
   }
   const werteAus = () => {
     // Ein paar Töne zwischendurch sind kein Durchspielen
-    if (folger.gespielt.length < Math.min(4, plan.schritte.length)) { folger = new Folger(plan, start); return }
-    ergebnis = folger.werteAus()
+    if (folger.gespielt.length < Math.min(4, plan.schritte.length)) { folger = new Folger(plan, start); zaehleEin(); return }
+    ergebnis = folger.werteAus(o.einzaehlen)
     const ausdruck = o.ausdruck && bewerteAusdruck({ ...o.ausdruck, plan, treffer: ergebnis.treffer, gespielt: folger.gespielt, pedal })
-    const auffaellig = new Map([...ergebnis.fehler].map(([t, f]) => [t, f.noten] as const))
+    // Verzierungen stehen schon bei den Fehlern
+    if (ausdruck) ausdruck.befunde = ausdruck.befunde.filter((b) => b.merkmal !== 'verzierung')
+    const auffaellig = new Map([...ergebnis.fehler].map(([t, f]) => [t, auffaelligeNoten(f)] as const))
+    for (const b of ergebnis.tempoBefunde ?? []) if (!auffaellig.has(b.takt)) auffaellig.set(b.takt, new Set())
     for (const b of ausdruck?.befunde ?? []) for (let t = b.zeige[0]; t <= b.zeige[1]; t++) if (!auffaellig.has(t)) auffaellig.set(t, new Set())
     const k = o.nachher(ergebnis, folger, ausdruck)
     // Geht es gleich weiter, bleibt das Blatt, wie es ist
     if (!k) return
     zeigeFehler(zeilen, new Map([...auffaellig].map(([t, n]) => [taktIds[t]!, n])))
     if (ausdruck) zeigeLautstaerke(zeilen, lautstaerkelinie(plan, ergebnis.treffer))
-    beschrifte(zeilen, anmerkungen(ergebnis.fehler, ausdruck, taktIds))
+    beschrifte(zeilen, anmerkungen(ergebnis.fehler, ausdruck, taktIds, ergebnis.tempoBefunde))
     teileAuf()
     // Aufschlagen, wo zuerst etwas auffiel. Sonst dort bleiben, wo ich gerade war.
     const erster = auffaellig.size ? Math.min(...auffaellig.keys()) : plan.schritte[folger.stelle]!.takt
@@ -151,6 +180,11 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
       return
     }
     if (ergebnis || angehalten) return
+    if (e.zeit < hoertAb) {
+      // Ich probiere noch: Die App wartet, bis ich fertig bin, und zählt dann von vorn ein
+      if (e.art === 'an') zaehleEin(Math.max(fruehestens - performance.now(), WERTE_HOEREN.haendeHinlegen))
+      return
+    }
     if (e.art === 'an') {
       const g: Gespielt = { hoehe: e.ton, zeit: e.zeit, staerke: e.wert }
       klingt.set(e.ton, g)
@@ -159,8 +193,8 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
     }
     warteAufStille()
   })
-  const unterbrochen = () => { gedrueckt.clear(); klingt.clear(); clearTimeout(stille); folger.unterbrochen() }
-  const nichtMehrVerbunden = beiVerbindung(() => { if (!pianoDa()) unterbrochen(); else if (!angehalten) warteAufStille() })
+  const unterbrochen = () => { still(); gedrueckt.clear(); klingt.clear(); clearTimeout(stille); folger.unterbrochen() }
+  const nichtMehrVerbunden = beiVerbindung(() => { if (!pianoDa()) unterbrochen(); else if (!angehalten) { zaehleEin(); warteAufStille() } })
 
   // Solange ich nicht spiele, blättere ich durch Tippen: links zurück, sonst weiter
   flaeche.onclick = (e) => {
@@ -172,12 +206,14 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
   addEventListener('resize', neuVerteilen)
   fuss.hidden = true
   verteile()
+  zaehleEin()
   return {
     vonVorn,
     haltAn: () => { angehalten = true; unterbrochen() },
     // War ich schon fertig, kommt die Auswertung nach der Pause
-    weiter: () => { angehalten = false; warteAufStille() },
+    weiter: () => { angehalten = false; zaehleEin(); warteAufStille() },
     raeume: () => {
+      still()
       clearTimeout(warte)
       clearTimeout(stille)
       nichtMehrHoeren()

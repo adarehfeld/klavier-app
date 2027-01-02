@@ -400,6 +400,21 @@ function schalte(xml: Document, id: string, wo: 'articulations' | '', name: stri
   entferneLeere(note)
 }
 export const staccato = (xml: Document, id: string) => schalte(xml, id, 'articulations', 'staccato')
+export const verzierung = (xml: Document, id: string, name: 'mordent' | 'inverted-mordent') => {
+  const { note } = finde(xml, id)
+  if (istPause(note)) throw new Error('Das ist eine Pause')
+  const ort = gruppe(note, 'ornaments')
+  const da = kinder(ort, name)
+  for (const d of [...ort.children]) d.remove()
+  if (!da.length) ort.append(neu(xml, name))
+  entferneLeere(note)
+}
+/** Die Erkennung hat eine Verzierung gesehen, wo keine steht */
+export function verzierungWeg(xml: Document, id: string): void {
+  const note = finde(xml, id).note
+  for (const o of [...note.getElementsByTagName('ornaments')]) o.remove()
+  entferneLeere(note)
+}
 export const fermate = (xml: Document, id: string) => schalte(xml, id, '', 'fermata')
 
 const artVon = (d: Element, name: string) => d.tagName === 'direction' ? kinder(d, 'direction-type').map((t) => kind(t, name)).find(Boolean) : undefined

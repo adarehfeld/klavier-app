@@ -1,13 +1,21 @@
 /** Was kommt heute wann dran? Erst die 15 Minuten, dann ohne Ende weiter. */
 
 import type { Stelle } from './einteilen'
-import { aktuellerAbschnitt, amStueck, ausdrucksAufgabe, fehlertaktAufgabe, naechsterSchritt, sofortUeben, type Lernstand, type StueckAufgabe, type Uebungsergebnis } from './lernen'
+import { aktuellerAbschnitt, amStueck, ausdrucksAufgabe, fehlertaktAufgabe, fuerHeuteFertig, naechsterSchritt, sofortUeben, type Lernstand, type StueckAufgabe, type Uebungsergebnis } from './lernen'
 import { WERTE_TAG as T, WERTE_UEBEN as W } from './werte'
 
 export interface StueckLage { id: string; lern: Lernstand; stellen: Stelle[] }
-export interface Lage { heute: string; aktuell?: StueckLage; fertig: StueckLage[] }
+export interface Lage {
+  heute: string
+  /** Das Stück, das ich gerade lerne */
+  aktuell?: StueckLage
+  /** Erarbeitet, aber noch nicht fertig: wird jeden Tag geprüft, bevor das aktuelle weitergeht */
+  reifend?: StueckLage[]
+  fertig: StueckLage[]
+}
+export const alleStuecke = (l: Lage): StueckLage[] => [...(l.aktuell ? [l.aktuell] : []), ...(l.reifend ?? []), ...l.fertig]
 
-export type Teil = 'lesen' | 'aufwaermen' | 'repertoire' | 'neues' | 'amStueck'
+export type Teil = 'lesen' | 'aufwaermen' | 'repertoire' | 'testen' | 'neues' | 'amStueck'
 export interface Planteil { teil: Teil; /** Sekunden Übezeit, bei denen dieser Teil endet */ bis: number }
 export interface Tag {
   datum: string
@@ -57,7 +65,8 @@ export function planeTag(l: Lage): Tag {
     teile.push(['lesen', T.lesen + mehr], ['aufwaermen', T.aufwaermen + mehr])
     if (dauer) teile.push(['repertoire', dauer])
     const rest = T.pflicht - teile.reduce((n, [, s]) => n + s, 0)
-    if (amStueck(l.aktuell.lern, l.aktuell.id, 0)) teile.push(['neues', T.neues], ['amStueck', rest - T.neues])
+    if (l.reifend?.length) teile.push(['testen', T.testen], ['neues', rest - T.testen])
+    else if (amStueck(l.aktuell.lern, l.aktuell.id, 0)) teile.push(['neues', T.neues], ['amStueck', rest - T.neues])
     else teile.push(['neues', rest])
   }
   let bis = 0
@@ -68,13 +77,13 @@ export function planeTag(l: Lage): Tag {
 }
 
 const repertoireAufgabe = (s: StueckLage): StueckAufgabe => ({
-  art: 'durchspielen', stueck: s.id, takte: s.stellen[(s.lern.repertoire?.stelle ?? 0) % s.stellen.length]!.takte, zweck: { was: 'repertoire' },
+  art: 'durchspielen', stueck: s.id, takte: s.stellen[(s.lern.repertoire?.stelle ?? 0) % s.stellen.length]!.takte, anteil: 1, zweck: { was: 'repertoire' },
 })
 
 /** Nächste Aufgabe. Wird nur zwischen zwei Durchgängen gefragt, deshalb bricht nie etwas mittendrin ab. */
 export function naechsteAufgabe(l: Lage, alt: Tag): { aufgabe: Aufgabe; tag: Tag } | undefined {
   const tag = structuredClone(alt)
-  const alle = [...(l.aktuell ? [l.aktuell] : []), ...l.fertig]
+  const alle = alleStuecke(l)
   if (!alle.length) return undefined
   // Direkt nach dem Durchspielen: die schlimmsten Fehlertakte
   if (tag.sofort) {
@@ -106,9 +115,16 @@ function imPlan(l: Lage, tag: Tag, p: Planteil): Aufgabe | undefined {
       const s = tag.repertoire.filter((id) => !tag.gespielt.includes(id)).flatMap((id) => l.fertig.find((x) => x.id === id && x.stellen.length) ?? [])[0]
       return s && repertoireAufgabe(s)
     }
+    case 'testen': return pruefung(l)
     case 'neues': return l.aktuell && naechsterSchritt(l.aktuell.lern, l.aktuell.id, l.heute)
     case 'amStueck': return l.aktuell && amStueck(l.aktuell.lern, l.aktuell.id, tag.runde)
   }
+}
+
+/** Was an den erarbeiteten Stücken heute noch zu prüfen ist, das älteste zuerst */
+function pruefung(l: Lage): StueckAufgabe | undefined {
+  for (const s of l.reifend ?? []) if (!fuerHeuteFertig(s.lern, l.heute)) { const a = naechsterSchritt(s.lern, s.id, l.heute); if (a) return a }
+  return undefined
 }
 
 const themaVon = (l: Lage) => (l.aktuell ? aktuellerAbschnitt(l.aktuell.lern)?.takte[0] : undefined)
@@ -124,6 +140,7 @@ function frei(l: Lage, tag: Tag, alle: StueckLage[]): { aufgabe: Aufgabe; tag: T
         if ((f.versuche[`${s.id}:${t.takt}`] ?? 0) < W.sofortVersuche) return { aufgabe: fehlertaktAufgabe(s.lern, s.id, t.takt), tag }
       }
     }
+    if (f.punkt === 1 && tag.geuebt - f.seit < T.freiAmAbschnitt) { const a = pruefung(l); if (a) return { aufgabe: a, tag } }
     if (f.punkt === 1 && l.aktuell && !f.erledigt && tag.geuebt - f.seit < T.freiAmAbschnitt && themaVon(l) === f.abschnitt) {
       const a = naechsterSchritt(l.aktuell.lern, l.aktuell.id, l.heute)
       if (a) return { aufgabe: a, tag }

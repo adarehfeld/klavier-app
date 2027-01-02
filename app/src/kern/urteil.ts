@@ -18,12 +18,15 @@ export function ausWarten(w: Warten, taktIds: string[]): Uebungsergebnis {
 export function ausErgebnis(e: Ergebnis, taktIds: string[], zieltempo?: number, mitRhythmus = true): Uebungsergebnis {
   const fehler: TaktUrteil[] = []
   for (const [i, f] of e.fehler) {
-    const toene = Math.max(f.noten.size, f.zusatz)
+    // Eine fehlende Verzierung ist ein Fehler, kein bloßer Ausrutscher
+    const toene = Math.max(f.noten.size, f.zusatz) + 2 * (f.zier?.size ?? 0)
     const zeit = mitRhythmus ? (f.gestockt ? 2 : 0) + (f.rhythmus ? 1 : 0) : 0
     if (toene + zeit) fehler.push({ takt: taktIds[i]!, schwere: toene + zeit, ausrutscher: toene + zeit <= 1, ...(zeit ? { rhythmus: toene ? 'auch' as const : 'nur' as const } : {}) })
   }
+  const schwankt = mitRhythmus && !!e.tempoBefunde?.some((b) => b.schwankt)
   return {
-    richtig: !fehler.length && e.richtigeToene === e.alleToene, fehler,
+    ...(schwankt ? { schwankt } : {}),
+    richtig: !schwankt && !fehler.length && e.richtigeToene === e.alleToene, fehler,
     gespielteTakte: [...e.gespielteTakte].map((i) => taktIds[i]!), vollstaendig: e.vollstaendig,
     richtigeToene: e.richtigeToene, alleToene: e.alleToene,
     tempo: e.tempo && zieltempo ? e.tempo / zieltempo : undefined,
@@ -37,17 +40,19 @@ function wasWar(f: TaktFehler): string[] {
   const viele = f.noten.size > 1 || f.zusatz > 1
   return [
     ...(f.noten.size && f.zusatz ? [viele ? 'falsche Töne' : 'falscher Ton'] : f.noten.size ? [viele ? 'Töne fehlen' : 'Ton fehlt'] : f.zusatz ? [viele ? 'Töne zu viel' : 'Ton zu viel'] : []),
+    ...new Set(f.zier?.values() ?? []),
     ...(f.gestockt ? ['gestockt'] : f.rhythmus ? ['Rhythmus ungenau'] : []),
   ]
 }
 /** Zu jeder orangen Stelle, was dort auffiel. Steht in Nachbartakten dasselbe, steht es nur einmal da. */
-export function anmerkungen(fehler: Ergebnis['fehler'], ausdruck: Ausdruck | undefined, taktIds: string[]): { takte: string[]; text: string }[] {
+export function anmerkungen(fehler: Ergebnis['fehler'], ausdruck: Ausdruck | undefined, taktIds: string[], tempo: Ergebnis['tempoBefunde'] = []): { takte: string[]; text: string }[] {
   const raus: { von: number; bis: number; text: string }[] = []
   for (const [t, f] of [...fehler].sort(([a], [b]) => a - b)) for (const text of wasWar(f)) {
     const da = raus.find((x) => x.text === text && x.bis === t - 1)
     if (da) da.bis = t
     else raus.push({ von: t, bis: t, text })
   }
+  for (const b of tempo) raus.push({ von: b.takt, bis: b.takt, text: b.text })
   for (const b of ausdruck?.befunde ?? []) raus.push({ von: b.zeige[0], bis: b.zeige[1], text: b.tipp })
   return raus.map((x) => ({ takte: taktIds.slice(x.von, x.bis + 1), text: x.text }))
 }

@@ -72,5 +72,5 @@ export const liesNoten = (id: string) => lies<string>(`noten:${id}`)
 export const liesZeilen = (id: string) => lies<HenleZeile[]>(`zeilen:${id}`)
 export const liesHinweise = (id: string) => lies<Record<string, string[]>>(`hinweise:${id}`)
 
-/** Das Stück, an dem ich gerade bin, sonst das nächste in der Liste. */
-export const aktuelles = (): Stueck | undefined => liste.find((s) => s.stand === 'arbeit' && !s.anlage) ?? liste.find((s) => s.stand === 'offen' && !s.anlage)
+/** Erst die Stücke, an denen ich gerade bin, dann die nächsten in der Liste. */
+export const begonnene = (): Stueck[] => (['arbeit', 'offen'] as const).flatMap((x) => liste.filter((s) => s.stand === x && !s.anlage))

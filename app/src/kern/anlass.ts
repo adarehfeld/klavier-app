@@ -19,8 +19,11 @@ export function anlass(a: StueckAufgabe, l: Lernstand, heute: string): string {
     case 'uebergang': return 'Übergang zwischen zwei Abschnitten'
     case 'verbinden': return 'Zwei Abschnitte verbinden'
     case 'amStueck': return 'Alles Gelernte am Stück'
-    case 'ganz': return 'Das ganze Stück'
-    case 'ausdruck': return 'Das ganze Stück mit Ausdruck'
+    case 'ganz': case 'ausdruck': {
+      const text = z.was === 'ganz' ? 'Das ganze Stück' : 'Das ganze Stück mit Ausdruck'
+      const zuletzt = [...l.tageGanz, ...l.tageAusdruck].sort().at(-1)
+      return zuletzt && zuletzt < heute ? `${text}, zuletzt ${vorWann(zuletzt, heute)} gespielt` : text
+    }
     case 'ausdrucksstelle': return a.art === 'anhoeren' ? 'Anhören' : ''
     case 'stelle': return 'Erst diese Stelle'
     case 'schritt': {

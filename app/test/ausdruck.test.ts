@@ -45,7 +45,7 @@ function verziertSpielen(zeichen: string, extra: { hoehe: number; nach: number }
   else n.append(xml.importNode(neu(`<notations><ornaments><${zeichen}/></ornaments></notations>`), true))
   const plan = baueSpielplan(xml)
   const f = new Folger(plan)
-  const gespielt = spiele(plan, { wackeln: 0 })
+  const gespielt = spiele(plan, { wackeln: 0, ohneZier: true })
   const ab = gespielt[1]!.zeit
   for (const g of [...gespielt, ...extra.map((e) => ({ hoehe: e.hoehe, zeit: ab + e.nach, staerke: 50, ende: ab + e.nach + 60 }))].sort((a, b) => a.zeit - b.zeit)) f.spiele(g)
   const e = f.werteAus()
@@ -54,7 +54,7 @@ function verziertSpielen(zeichen: string, extra: { hoehe: number; nach: number }
 describe('Verzierungen', () => {
   it('hört Mordent und Pralltriller', () => {
     expect(verziertSpielen('mordent', [{ hoehe: 65, nach: 90 }, { hoehe: 67, nach: 180 }])).toEqual({ fehler: 0, tipps: [] })
-    expect(verziertSpielen('mordent', [])).toEqual({ fehler: 0, tipps: ['Mordent fehlt'] })
+    expect(verziertSpielen('mordent', [])).toEqual({ fehler: 1, tipps: ['Mordent fehlt'] })
     expect(verziertSpielen('mordent', [{ hoehe: 69, nach: 90 }, { hoehe: 67, nach: 180 }]).tipps).toEqual(['Mordent mit dem Ton darunter'])
     expect(verziertSpielen('inverted-mordent', [{ hoehe: 69, nach: 90 }, { hoehe: 67, nach: 180 }])).toEqual({ fehler: 0, tipps: [] })
   })

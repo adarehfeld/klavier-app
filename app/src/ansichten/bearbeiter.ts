@@ -229,6 +229,10 @@ export const bearbeiter = (id: string, art: 'alles' | 'vergleich') => async (rah
         reihe(...['pp', 'p', 'mp', 'mf', 'f', 'ff'].map((d) => { const b = k(d, (w) => B.lautstaerke(xml, w, d)); b.classList.add('dynamik'); return b }), k('Klammer 1', (w) => B.klammer(xml, w, '1'), kl('1')), k('Klammer 2', (w) => B.klammer(xml, w, '2'), kl('2'))),
         reihe(k('Wiederholung ab hier', (w) => B.wiederholung(xml, w, 'forward'), wdh('forward')), k('bis hier', (w) => B.wiederholung(xml, w, 'backward'), wdh('backward')), k('Takt dahinter', (w) => B.taktEinfuegen(xml, w)), k('Takt löschen', (w) => { B.taktLoeschen(xml, w); return '' })),
         reihe(
+          k('Mordent', (w) => B.verzierung(xml, w, 'mordent'), hat('mordent')), k('Pralltriller', (w) => B.verzierung(xml, w, 'inverted-mordent'), hat('inverted-mordent')),
+          ...(hat('ornaments') ? [k('Verzierung weg', (w) => B.verzierungWeg(xml, w))] : []),
+        ),
+        reihe(
           k('Neues Stück ab hier', (w) => B.stueckAnfang(xml, w), !!takt?.hasAttribute('teil')),
           ...([['Melodie rechts', 'rechts'], ['links', 'links'], ['beide', 'beide']] as const).map(([t, m]) => k(t, (w) => B.setzeMelodie(xml, w, m), !!takt && melodieJeTakt(xml, stueck(id)!.melodie)[takteVon(xml).indexOf(takt)] === m)),
         ),

@@ -2,7 +2,7 @@
 
 import { bewerteAusdruck, lautstaerkelinie, verziert, vortrag, type Bereiche, type Merkmal, type Pedalweg } from '../kern/ausdruck'
 import { ausschnitt } from '../kern/ausschnitt'
-import { alsMs, bewerteTempo, type Gespielt } from '../kern/bewerten'
+import { alsMs, auffaelligeNoten, bewerteTempo, type Gespielt } from '../kern/bewerten'
 import { ergaenzeAnfang } from '../kern/fingersatz'
 import { Folger } from '../kern/folgen'
 import type { Uebungsergebnis } from '../kern/lernen'
@@ -142,7 +142,8 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
     if (a.art === 'falsch') {
       for (const t of gesucht) falsch.add(t.hoehe)
       faerbe(zeilen, gesucht.map((t) => t.ids[0]!))
-      if (a.hilfe) hilfe.textContent = gesucht.map((t) => notenname(nachKennung(u.xml, t.ids[0]!)!)).join('  ')
+      if (a.zier) hilfe.textContent = a.zier
+      else if (a.hilfe) hilfe.textContent = gesucht.map((t) => notenname(nachKennung(u.xml, t.ids[0]!)!)).join('  ')
       return
     }
     loescheFehler(zeilen)
@@ -189,7 +190,7 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
       const roh = bewerteTempo(plan, gespielt, beginn, ms)
       const e = ausErgebnis(roh, taktIds, undefined, u.art === 'tempo')
       const schlecht = new Set(e.fehler.map((f) => f.takt))
-      zeigeFehler(zeilen, new Map([...roh.fehler].map(([t, f]) => [taktIds[t]!, f.noten] as const).filter(([id]) => schlecht.has(id))))
+      zeigeFehler(zeilen, new Map([...roh.fehler].map(([t, f]) => [taktIds[t]!, auffaelligeNoten(f)] as const).filter(([id]) => schlecht.has(id))))
       beschrifte(zeilen, anmerkungen(new Map([...roh.fehler].filter(([t]) => schlecht.has(taktIds[t]!))), undefined, taktIds))
       passeEin(flaeche)
       schluss(e, e.richtig ? 0 : WERTE_TAG.fehlerZeigen)
