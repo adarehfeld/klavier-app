@@ -86,14 +86,23 @@ const repertoireAufgabe = (s: StueckLage): StueckAufgabe => ({
 
 /** Ist dieser Teil des Plans wirklich geübt? Dass die Zeit um ist, reicht nicht: Vielleicht ging sie für etwas anderes drauf. */
 export function istErledigt(l: Lage, tag: Tag, p: Planteil): boolean {
+  // Sitzt schon alles, ist es auch vor der Zeit erledigt
+  if (p.teil === 'testen' && (l.reifend ?? []).every((s) => fuerHeuteFertig(s.lern, l.heute))) return true
   if (tag.geuebt < p.bis) return false
   const geuebt = (id: string) => !!tag.gemacht?.includes(id)
   switch (p.teil) {
     case 'lesen':
     case 'aufwaermen': return true
     case 'repertoire': return tag.repertoire.every((id) => tag.gespielt.includes(id) || geuebt(id))
-    case 'testen': return (l.reifend ?? []).every((s) => geuebt(s.id) || fuerHeuteFertig(s.lern, l.heute))
-    case 'neues': return !l.aktuell || geuebt(l.aktuell.id)
+    case 'testen': return (l.reifend ?? []).every((s) => (s.lern.phase !== 'toene' && geuebt(s.id)) || fuerHeuteFertig(s.lern, l.heute))
+    case 'neues': {
+      if (!l.aktuell) return true
+      const { id, lern } = l.aktuell
+      const a = aktuellerAbschnitt(lern)
+      // Neues zählt, sobald es geübt ist. Was schon gelernt war, muss heute wieder sitzen.
+      const neu = lern.phase !== 'toene' || (a && !a.festigen)
+      return geuebt(id) && (!!neu || fuerHeuteFertig(lern, l.heute))
+    }
     case 'amStueck': return tag.runde > 0
   }
 }
@@ -134,10 +143,16 @@ function imPlan(l: Lage, tag: Tag, p: Planteil): Aufgabe | undefined {
       return s && repertoireAufgabe(s)
     }
     case 'testen': return pruefung(l)
-    case 'neues': return l.aktuell && naechsterSchritt(l.aktuell.lern, l.aktuell.id, l.heute)
+    case 'neues': {
+      const s = nochNicht(l) ?? l.aktuell
+      return s && naechsterSchritt(s.lern, s.id, l.heute)
+    }
     case 'amStueck': return l.aktuell && amStueck(l.aktuell.lern, l.aktuell.id, tag.runde)
   }
 }
+
+/** Ein erarbeitetes Stück, das heute noch nicht wieder sitzt. Solange geht es mit dem neuen nicht weiter. Der Ausdruck hält nichts auf. */
+const nochNicht = (l: Lage): StueckLage | undefined => (l.reifend ?? []).find((s) => s.lern.phase === 'toene' && !fuerHeuteFertig(s.lern, l.heute))
 
 /** Was an den erarbeiteten Stücken heute noch zu prüfen ist, das älteste zuerst */
 function pruefung(l: Lage): StueckAufgabe | undefined {
@@ -150,8 +165,8 @@ const themaVon = (l: Lage) => (l.aktuell ? aktuellerAbschnitt(l.aktuell.lern)?.t
 function frei(l: Lage, tag: Tag, alle: StueckLage[]): { aufgabe: Aufgabe; tag: Tag } | undefined {
   const beginne = (punkt: number) => { tag.frei = { punkt, seit: tag.geuebt, versuche: {}, abschnitt: themaVon(l) } }
   if (!tag.frei) beginne(0)
-  // Die 15 Minuten gingen ganz für anderes drauf: Jetzt ist zuerst das neue Stück dran
-  if (l.aktuell && l.reifend?.length && !tag.frei!.neuZuerst && !tag.gemacht?.includes(l.aktuell.id) && naechsterSchritt(l.aktuell.lern, l.aktuell.id, l.heute)) {
+  // Die 15 Minuten gingen ganz für anderes drauf, und das sitzt: Jetzt ist zuerst das neue Stück dran
+  if (l.aktuell && l.reifend?.length && !nochNicht(l) && !tag.frei!.neuZuerst && !tag.gemacht?.includes(l.aktuell.id) && naechsterSchritt(l.aktuell.lern, l.aktuell.id, l.heute)) {
     beginne(1)
     tag.frei!.neuZuerst = true
   }

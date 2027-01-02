@@ -27,9 +27,10 @@ async function beschrifte(l: Lage, tag: Tag, p: Planteil): Promise<string> {
       const xml = await notenVon(id)
       const ids = takteVon(xml).map((t) => t.getAttribute('id')!)
       const a = aktuellerAbschnitt(lern)
-      const takte = a ? [a.takte[0]!, a.takte.at(-1)!] : naechsterSchritt(lern, id, l.heute)?.takte
-      if (!a || !takte) return 'Ganzes Stück'
-      return `${a.festigen ? 'Festigen' : 'Neu'}: ${wo(xml, ids.indexOf(takte[0]!), ids.indexOf(takte[1]!))}`
+      const naechster = naechsterSchritt(lern, id, l.heute)
+      const takte = a ? [a.takte[0]!, a.takte.at(-1)!] : naechster?.takte
+      if (!takte || (!a && naechster?.art === 'durchspielen')) return 'Ganzes Stück'
+      return `${!a || a.festigen ? 'Festigen' : 'Neu'}: ${wo(xml, ids.indexOf(takte[0]!), ids.indexOf(takte[1]!))}`
     }
   }
 }

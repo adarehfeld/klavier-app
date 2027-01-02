@@ -65,7 +65,7 @@ export interface Lernstand {
   /** Versuche von heute an einzelnen Takten, damit ein schwieriger Takt nicht alles andere aufhält */
   heute?: { tag: string; versuche: Record<string, number> }
   /** Wie oft heute das ganze Stück dran war */
-  ganzHeute?: { tag: string; ganz: number; ausdruck: number }
+  ganzHeute?: { tag: string; ganz: number; ausdruck: number; /** Versuche je Stück des Werks */ teile?: Record<string, number> }
   /** Erarbeitet: Das nächste Stück darf beginnen, dieses wird an den folgenden Tagen geprüft */
   reif?: boolean
 }
@@ -218,7 +218,7 @@ export function naechsterSchritt(l: Lernstand, stueck: string, heute: string): S
     const naht = l.abschnitte.find((x) => vorigerAbschnitt(l, x) && !l.uebergaenge.includes(x.takte[0]!) && !vertagt(l, `uebergang:${x.takte[0]}`, heute))
     if (naht) return { art: 'warten', stueck, takte: mitVorigem(l, naht.takte[0]!), zweck: { was: 'uebergang', takt: naht.takte[0]! } }
   }
-  const teile = Object.entries(l.teile).sort(([xt, x], [yt, y]) => bestanden(l, xt) - bestanden(l, yt) || rang(l, x, heute) - rang(l, y, heute) || x.zuletzt - y.zuletzt)
+  const teile = Object.entries(l.teile).sort(([xt, x], [yt, y]) => bestanden(l, xt) - bestanden(l, yt) || rang(l, xt, heute) - rang(l, yt, heute) || x.zuletzt - y.zuletzt)
   const [teil, t] = teile[0] ?? []
   if (teil === undefined || !t) return undefined
   const hier = l.abschnitte.filter((x) => x.teil === teil)
@@ -229,8 +229,8 @@ export function ausdrucksAufgabe(l: Lernstand, stueck: string): StueckAufgabe | 
   const s = l.ausdruck?.stelle
   return s && { art: s.vorgespielt ? 'ausdruck' : 'anhoeren', stueck, takte: s.uebe, anteil: 1, zweck: { was: 'ausdrucksstelle', merkmal: s.merkmal } }
 }
-/** Ist das Stück erarbeitet, sodass daneben schon das nächste beginnen kann? */
-export const reif = (l: Lernstand): boolean => l.phase === 'ausdruck' || !!l.reif || l.abschnitte.every((a) => a.gleichWie || hatGelernt(a) || a.festigen)
+/** Saß das Stück schon an einem Tag ganz? Dann kann daneben das nächste beginnen, an jedem weiteren Tag erst nach der Prüfung. */
+export const reif = (l: Lernstand): boolean => l.phase === 'ausdruck' || !!l.reif
 /** Gibt es etwas, das seit einem früheren Tag auf eine Prüfung wartet? */
 export const wartetAufPruefung = (l: Lernstand, heute: string): boolean => l.abschnitte.some((a) => (a.schritt === 'I' || a.schritt === 'verbinden') && (!a.tag || a.tag < heute))
 /** Früher warf ein Patzer bei der Abfrage den ganzen Abschnitt zurück. Gelernt wird der Reihe nach: Ist ein späterer gelernt, war es dieser auch schon. */
@@ -241,17 +241,23 @@ function holeZurueck(l: Lernstand): Lernstand {
   const stelle = l.stelle && !l.abschnitte.some((a, i) => zurueckgeworfen(a, i) && a.takte.includes(l.stelle!.takt)) ? l.stelle : undefined
   return { ...l, stelle, abschnitte: l.abschnitte.map((a, i) => (zurueckgeworfen(a, i) ? { ...a, schritt: 'I', serie: 0, versuche: 0, stufe: 0, nachE: false, patzer: false, festigen: true, tag: undefined } : a)) }
 }
-/** Für heute ist hier alles getan: Jedes Stück war einmal perfekt, oder das Ganze war oft genug dran */
+/** Es sitzt für heute: Nichts ist mehr zu festigen, und jedes Stück war einmal perfekt oder oft genug dran */
 export function fuerHeuteFertig(l: Lernstand, heute: string): boolean {
   const a = naechsterSchritt(l, '', heute)
   if (!a) return true
   const n = l.ganzHeute?.tag === heute ? l.ganzHeute : undefined
   const teile = Object.keys(l.teile).length
   if (a.zweck.was === 'ausdruck') return (n?.ausdruck ?? 0) >= W.ausdruckAmTag * teile
-  return a.zweck.was === 'ganz' && ((n?.ganz ?? 0) >= W.ganzAmTag * teile || rang(l, l.teile[a.zweck.teil]!, heute) > 0)
+  return a.zweck.was === 'ganz' && rang(l, a.zweck.teil, heute) > 0
 }
-/** Zuerst Stücke, die noch nicht sitzen und heute noch nicht perfekt waren */
-const rang = (l: Lernstand, t: { perfekt: string[] }, heute: string) => (l.phase === 'ausdruck' ? 0 : t.perfekt.length >= W.perfektTage ? 2 : t.perfekt.includes(heute) ? 1 : 0)
+/** Zuerst Stücke, die noch nicht sitzen und heute weder perfekt noch oft genug dran waren */
+function rang(l: Lernstand, teil: string, heute: string): number {
+  const { perfekt } = l.teile[teil]!
+  if (l.phase === 'ausdruck') return 0
+  if (perfekt.length >= W.perfektTage) return 2
+  const versuche = l.ganzHeute?.tag === heute ? l.ganzHeute.teile?.[teil] ?? 0 : 0
+  return perfekt.includes(heute) || versuche >= W.ganzAmTag ? 1 : 0
+}
 
 const bestanden = (l: Lernstand, teil: string) => Number(l.phase === 'ausdruck' && !!l.ausdruck?.bestanden.includes(teil))
 
@@ -290,6 +296,11 @@ function halbiere(l: Lernstand, a: Abschnitt): boolean {
 
 /** Trägt ein, wie ein Durchgang war. Gibt einen neuen Stand zurück, der alte bleibt, wie er ist. */
 export function verbuche(alt: Lernstand, aufgabe: StueckAufgabe, e: Uebungsergebnis, heute: string): Lernstand {
+  const l = verbucheDurchgang(alt, aufgabe, e, heute)
+  // Auch die letzte Fehlerstelle kann das Letzte gewesen sein, was noch fehlte
+  return !l.reif && fuerHeuteFertig(l, heute) ? { ...l, reif: true } : l
+}
+function verbucheDurchgang(alt: Lernstand, aufgabe: StueckAufgabe, e: Uebungsergebnis, heute: string): Lernstand {
   const l = structuredClone(alt)
   merkeHaken(l, e, heute)
   if (aufgabe.art === 'durchspielen') return verbucheDurchspielen(l, aufgabe, e, heute)
@@ -436,6 +447,7 @@ export function verbucheDurchspielen(alt: Lernstand, aufgabe: Pick<StueckAufgabe
     if (!tage.includes(heute)) tage.push(heute)
     if (l.ganzHeute?.tag !== heute) l.ganzHeute = { tag: heute, ganz: 0, ausdruck: 0 }
     l.ganzHeute[z.was]++
+    if (z.was === 'ganz') l.ganzHeute.teile = { ...l.ganzHeute.teile, [z.teil]: (l.ganzHeute.teile?.[z.teil] ?? 0) + 1 }
     if (z.was === 'ganz' && Object.values(l.teile).every((x) => x.perfekt.length >= W.perfektTage)) l.phase = 'ausdruck'
   }
   if (z) verbucheAusdruck(l, z, e, heute)

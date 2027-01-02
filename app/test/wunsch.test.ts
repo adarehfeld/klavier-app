@@ -126,7 +126,7 @@ describe('Das nächste Stück wartet nicht', () => {
   const spieleGanz = (l: Lernstand, e: Uebungsergebnis, tag = H) => verbuche(l, naechsterSchritt(l, 'a', tag)!, e, tag)
   it('ist nach einem perfekten Durchgang für heute fertig, sonst nach drei', () => {
     let l = gelernt()
-    expect([reif(l), fuerHeuteFertig(l, H)]).toEqual([true, false])
+    expect([reif(l), fuerHeuteFertig(l, H)]).toEqual([false, false])
     expect([reif(spieleGanz(l, gut)), fuerHeuteFertig(spieleGanz(l, gut), H)]).toEqual([true, true])
     for (let i = 0; i < 3; i++) { expect(fuerHeuteFertig(l, H)).toBe(false); l = spieleGanz(l, schlecht) }
     expect([reif(l), fuerHeuteFertig(l, H)]).toEqual([true, true])
@@ -149,11 +149,14 @@ describe('Das nächste Stück wartet nicht', () => {
   })
   const werk = () => beginneStueck(['1', '2', '3'].map((teil) => ({ teil, takte: ['a', 'b', 'c', 'd'].map((x) => x + teil) })))
   const abfrage = { ...gut, gespielteTakte: undefined }
-  it('gibt das nächste frei, sobald alle Abschnitte gelernt sind, auch im Werk mit mehreren Stücken', () => {
-    const l = werk()
-    l.abschnitte.forEach((a, i) => { a.schritt = i < 2 ? 'I' : 'H'; a.tag = i < 2 ? H : undefined })
-    expect(reif(l)).toBe(false)
-    expect(reif(verbuche(l, naechsterSchritt(l, 'a', H)!, abfrage, H))).toBe(true)
+  it('gibt das nächste erst frei, wenn im Werk jede Melodie einmal saß', () => {
+    let l = werk()
+    l.abschnitte.forEach((a) => { a.schritt = 'I'; a.tag = H })
+    const ganz = (e: Uebungsergebnis) => { const a = naechsterSchritt(l, 'a', H)!; l = verbuche(l, a, { ...e, gespielteTakte: [a.takte[0]] }, H); return a.takte[0] }
+    expect([ganz(gut), ganz(gut), reif(l)]).toEqual(['a1', 'a2', false])
+    // Die dritte klappt nicht: dreimal versucht, ohne die anderen noch einmal zu verlangen, dann reicht es für heute
+    const daneben = { ...gut, richtig: false, fehler: [{ takt: 'a3', schwere: 3, ausrutscher: false }] }
+    expect([ganz(daneben), ganz(daneben), reif(l), ganz(daneben), reif(l)]).toEqual(['a3', 'a3', false, 'a3', true])
   })
   it('ein Patzer bei der Abfrage übt nur die Stelle und macht nichts wieder neu', () => {
     const morgen = plusTage(H, 1)
@@ -163,27 +166,26 @@ describe('Das nächste Stück wartet nicht', () => {
     l = verbuche(l, naechsterSchritt(l, 'a', morgen)!, patzer, morgen)
     expect(l.abschnitte[0]).toMatchObject({ schritt: 'I', festigen: true })
     expect(naechsterSchritt(l, 'a', morgen)).toMatchObject({ zweck: { was: 'stelle', takt: 'c1' } })
-    expect(reif(l)).toBe(true)
+    expect(reif(l)).toBe(false)
     // Klappt es dreimal nicht, kommt es morgen wieder, und es geht mit dem nächsten Abschnitt weiter
     for (let i = 0; i < 20 && l.abschnitte[0]!.tag !== morgen; i++) { const a = naechsterSchritt(l, 'a', morgen)!; l = verbuche(l, a, a.zweck.was === 'stelle' ? abfrage : patzer, morgen) }
     expect(naechsterSchritt(l, 'a', morgen)!.takte[0]).toBe('a2')
     // Sitzt fast nichts mehr, geht es von vorn los, gilt aber weiter als Festigen
     const alles: Uebungsergebnis = { richtig: false, fehler: ['a2', 'b2', 'c2'].map((takt) => ({ takt, schwere: 2, ausrutscher: false })) }
     l = verbuche(l, naechsterSchritt(l, 'a', morgen)!, alles, morgen)
-    expect([l.abschnitte[1]!.schritt, reif(l)]).toEqual(['B', true])
+    expect([l.abschnitte[1]!.schritt, l.abschnitte[1]!.festigen]).toEqual(['B', true])
   })
   it('holt zurück, was ein Patzer früher auf neu gesetzt hat', () => {
     const l = werk()
     l.abschnitte.forEach((a, i) => { a.schritt = i ? 'verbinden' : 'F' })
     l.stelle = { takt: 'b1' }
-    expect(reif(l)).toBe(false)
     const n = neuerTag(l, H)
-    expect([n.abschnitte[0]!.schritt, n.stelle, reif(n)]).toEqual(['I', undefined, true])
+    expect([n.abschnitte[0]!.schritt, n.stelle, n.abschnitte[0]!.festigen]).toEqual(['I', undefined, true])
     expect(neuerTag(n, H)).toBe(n)
     // Der letzte Abschnitt allein: erkennbar daran, dass er schon einmal geschafft war
     const m = werk()
     m.abschnitte.forEach((a, i) => Object.assign(a, i < 2 ? { schritt: 'I' } : { schritt: 'B', gebraucht: {}, patzer: false }))
-    expect(reif(neuerTag(m, H))).toBe(true)
+    expect(neuerTag(m, H).abschnitte[2]).toMatchObject({ schritt: 'I', festigen: true })
     // Wer noch mitten im Lernen ist, bleibt dort
     const k = werk()
     k.abschnitte[0]!.schritt = 'I'
@@ -224,6 +226,15 @@ describe('Häkchen im Tagesplan', () => {
   it('gibt es nur für das, was ich wirklich geübt habe', () => {
     const l = lage()
     const t: Tag = { ...planeTag(l), geuebt: 1000, voll: true, gemacht: ['alt'] }
+    // Das alte sitzt noch nicht: kein Häkchen, und das neue muss warten, auch wenn die 15 Minuten um sind
+    expect(haken(l, t)).toEqual(['lesen', 'aufwaermen'])
+    for (const geuebt of [310, 700, 1000]) expect(naechsteAufgabe(l, { ...t, geuebt, voll: geuebt >= 900 })!.aufgabe).toMatchObject({ stueck: 'alt' })
+    // Jetzt sitzt es heute
+    const alt = l.reifend![0]!
+    alt.lern = { ...alt.lern, fehlertakte: [{ takt: 'a1', schwere: 1, seit: H }] }
+    alt.lern.abschnitte[0]!.schritt = 'fertig'
+    alt.lern.teile['']!.perfekt = [H]
+    expect(haken(l, { ...t, geuebt: 310 })).toContain('testen')
     expect(haken(l, t)).toEqual(['lesen', 'aufwaermen', 'testen'])
     // Die Zeit ging für anderes drauf: „Weiter“ führt zuerst zum neuen Stück, nicht zu alten Fehlertakten
     const n = naechsteAufgabe(l, t)!
@@ -232,6 +243,14 @@ describe('Häkchen im Tagesplan', () => {
     expect(haken(l, danach)).toEqual(['lesen', 'aufwaermen', 'testen', 'neues'])
     // und bleibt dort, bis der Abschnitt dran war
     expect(naechsteAufgabe(l, { ...danach, geuebt: 1060 })!.aufgabe).toMatchObject({ stueck: 'neu' })
+  })
+  it('wartet beim Festigen, bis es heute sitzt', () => {
+    const l: Lage = { heute: H, aktuell: { id: 'alt', lern: lernAlt(), stellen: [] }, reifend: [], fertig: [] }
+    const t: Tag = { ...planeTag(l), geuebt: 1000, gemacht: ['alt'] }
+    expect(haken(l, t)).not.toContain('neues')
+    l.aktuell!.lern.abschnitte[0]!.schritt = 'fertig'
+    l.aktuell!.lern.teile['']!.perfekt = [H]
+    expect(haken(l, t)).toContain('neues')
   })
   it('kommt auch bei geübtem Stück erst, wenn die Zeit dafür um ist', () => {
     const l = lage()

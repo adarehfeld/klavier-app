@@ -2,7 +2,7 @@
 
 import { spielstellen, teileEin, type Stelle } from './kern/einteilen'
 import type { Leseschwaechen } from './kern/lesen'
-import { beginneStueck, genugGespielt, neuerTag, passeAn, reif, verbucheDurchspielen, verbucheRepertoire, wartetAufPruefung, type Lernstand, type Uebungsergebnis } from './kern/lernen'
+import { beginneStueck, fuerHeuteFertig, genugGespielt, neuerTag, passeAn, reif, verbucheDurchspielen, verbucheRepertoire, wartetAufPruefung, type Lernstand, type Uebungsergebnis } from './kern/lernen'
 import { liesXml } from './kern/partitur'
 import { vorgaenger } from './kern/spielplan'
 import { alleStuecke, planeTag, type Lage, type StueckLage, type Tag } from './kern/tagesplan'
@@ -65,7 +65,7 @@ export async function ladeLage(tag = heute()): Promise<Lage> {
     const lern = await lernstand(s, tag)
     // Die letzten Übetage sind vorbei
     if (lern.phase === 'fertig') await aendere(s.id, { stand: 'fertig', fertigAm: tag }, { [`lern:${s.id}`]: lern })
-    else if (reif(lern)) reifend.push({ id: s.id, lern, stellen: [] })
+    else if (reif(lern) || fuerHeuteFertig(lern, tag)) reifend.push({ id: s.id, lern, stellen: [] })
     else aktuell ??= { id: s.id, lern, stellen: [] }
   }
   // Gibt es kein nächstes Stück, geht es mit dem letzten ohne Ende weiter
@@ -83,7 +83,7 @@ export async function ladeTag(l: Lage): Promise<Tag> {
   // Heute kam das erste Stück dazu oder das aktuelle wurde gelöscht: neu verteilen, die geübte Zeit bleibt
   // Oder es gibt etwas zu prüfen, das im Plan noch fehlt
   const pruefen = !alt.voll && !alt.plan.some((p) => p.teil === 'testen') && !!l.reifend?.some((s) => wartetAufPruefung(s.lern, l.heute))
-  const passt = !!l.aktuell === alt.plan.some((p) => p.teil === 'neues') && !pruefen
+  const passt = !!l.aktuell === alt.plan.some((p) => p.teil === 'neues') && !pruefen && (!!l.reifend?.length || !alt.plan.some((p) => p.teil === 'testen'))
   return passt ? alt : { ...planeTag(l), geuebt: alt.geuebt, voll: alt.voll, gespielt: alt.gespielt, gemacht: alt.gemacht }
 }
 export const ladeAllgemein = async (): Promise<Allgemein> => ({ warmNr: 0, lesen: {}, leseNr: 0, ...await lies<Partial<Allgemein>>('allgemein') })
