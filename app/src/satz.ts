@@ -317,12 +317,12 @@ export function raeumeUnten(zeilen: Zeile[]): boolean {
   return war
 }
 
-/** Hellgrauer Streifen hinter der Stelle, die jetzt dran ist. Ohne Noten verschwindet er. */
+/** Hellgrauer Streifen hinter der Note oder Pause, die jetzt dran ist. Ohne Noten verschwindet er. */
 export function zeigeStelle(zeilen: Zeile[], ids: string[]): void {
   let fertig = false
   for (const z of zeilen) {
     const alt = z.bild.querySelector('.stelle')
-    const koepfe = fertig ? [] : ids.flatMap((id) => { const k = z.bild.querySelector<SVGGElement>(`[id="${id}"] .notehead`); return k ? [k.getBBox()] : [] })
+    const koepfe = fertig ? [] : ids.flatMap((id) => { const k = z.bild.querySelector<SVGGElement>(`[id="${id}"] .notehead, [id="${id}"].rest, [id="${id}"].mRest`); return k ? [k.getBBox()] : [] })
     const takt = koepfe.length ? z.takte.find((t) => koepfe[0]!.x >= t.links - 50 && koepfe[0]!.x <= t.rechts) : undefined
     if (!takt) { alt?.remove(); continue }
     fertig = true

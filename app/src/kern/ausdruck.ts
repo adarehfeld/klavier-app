@@ -27,6 +27,9 @@ export interface Befund {
   tipp: string
   /** Je größer, desto auffälliger. 1 heißt: so weit daneben wie die Grenze selbst. */
   schwere: number
+  /** Was unter den Noten steht, wenn es genauer ist als der Tipp, und welche Noten orange werden */
+  text?: string
+  noten?: string[]
 }
 export interface Ausdruck { befunde: Befund[]; geprueft: Set<Merkmal> }
 
@@ -208,6 +211,14 @@ export function bewerteAusdruck(w: AusdruckWunsch): Ausdruck {
     return [reihe]
   })
 
+  /** Letzte Töne unter Bögen, von Abschnitten und Stücken */
+  const phrasenenden = new Set<SollTon>(v.boegen.flatMap((b) => male(b.ids).map((r) => r.at(-1)!.ton)))
+  for (const hand of ['rechts', 'links'] as const) schritte.forEach((s, i) => {
+    const danach = schritte.slice(i + 1).find((x) => x.toene.some((t) => t.hand === hand))
+    const endet = !danach || danach.teil !== s.teil || (danach.folge !== s.folge && w.abschnitte?.some(([, bis]) => bis === s.takt))
+    if (endet) for (const t of s.toene) if (t.hand === hand) phrasenenden.add(t)
+  })
+
   // Balance, Takt für Takt
   let schwach: { takt: number; d: number; hand: Hand; lauter: boolean }[] = []
   const balanceFertig = () => {
@@ -239,35 +250,54 @@ export function bewerteAusdruck(w: AusdruckWunsch): Ausdruck {
   })
   balanceFertig()
 
-  // Gleichmäßigkeit in Läufen
+  // Einzelne Töne, die herausstechen oder verschwinden. In Läufen fällt das früher auf als bei langen Noten.
   for (const hand of ['rechts', 'links'] as const) {
-    let lauf: { s: Schritt; ton: SollTon; i: number }[] = []
-    const pruefe = () => {
-      if (lauf.length >= W.laufAb && genug(lauf.filter((x) => gespielt.has(x.ton)).length, lauf.length)) {
-        geprueft.add('gleichmaessig')
-        let schlimm: { x: (typeof lauf)[number]; d: number } | undefined
-        lauf.forEach((x, k) => {
-          const hier = stark(x.ton)
-          if (hier === undefined || x.ton.ids.some((id) => v.akzente.has(id))) return
-          const stufe = stufeBei(orte[x.i]!)
-          const nachbarn = lauf.slice(Math.max(0, k - 2), k + 3).filter((y) => y !== x && stufeBei(orte[y.i]!) === stufe).flatMap((y) => stark(y.ton) ?? [])
-          if (nachbarn.length < 2) return
-          const d = Math.abs(hier - mittel(nachbarn))
-          if (d > W.gleichmaessig && d > (schlimm?.d ?? 0)) schlimm = { x, d }
-        })
-        if (schlimm) melde('gleichmaessig', [schlimm.x.s.takt, schlimm.x.s.takt], [Math.max(lauf[0]!.s.takt, schlimm.x.s.takt - 1), Math.min(lauf.at(-1)!.s.takt, schlimm.x.s.takt + 1)], `${HAND[hand]} gleichmäßiger`, schlimm.d / W.gleichmaessig)
-      }
-      lauf = []
-    }
-    schritte.forEach((s, i) => {
-      const t = s.toene.filter((x) => x.hand === hand)
-      if (!t.length) return
-      const vor = lauf.at(-1)
-      if (t.length !== 1 || t[0]!.dauer > 24) { pruefe(); return }
-      if (vor && (vor.s.zeit + vor.ton.dauer !== s.zeit || vor.ton.dauer !== t[0]!.dauer || s.takt < vor.s.takt)) pruefe()
-      lauf.push({ s, ton: t[0]!, i })
+    interface Anschlag { i: number; s: Schritt; toene: SollTon[]; staerke?: number; lauf: number }
+    const reihe: Anschlag[] = schritte.flatMap((s, i) => {
+      const toene = s.toene.filter((t) => t.hand === hand)
+      return toene.length ? [{ i, s, toene, staerke: spitze(s, hand), lauf: -1 }] : []
     })
-    pruefe()
+    // Läufe: gleich lange, kurze Einzeltöne ohne Pause dazwischen
+    const kurzer = (a: Anschlag) => a.toene.length === 1 && a.toene[0]!.dauer <= 24
+    for (let von = 0; von < reihe.length;) {
+      let bis = von + 1
+      while (kurzer(reihe[von]!) && bis < reihe.length && kurzer(reihe[bis]!)) {
+        const [x, y] = [reihe[bis - 1]!, reihe[bis]!]
+        if (x.s.zeit + x.toene[0]!.dauer !== y.s.zeit || x.toene[0]!.dauer !== y.toene[0]!.dauer || y.s.takt < x.s.takt) break
+        bis++
+      }
+      if (bis - von >= W.laufAb) for (const a of reihe.slice(von, bis)) a.lauf = von
+      von = bis
+    }
+    const klang = (a: Anschlag) => a.staerke !== undefined
+    const auffaellig: { k: number; d: number; grenze: number }[] = []
+    reihe.forEach((a, k) => {
+      if (a.staerke === undefined || a.toene.some((t) => t.ids.some((id) => v.akzente.has(id)))) return
+      const imLauf = a.lauf >= 0
+      if (imLauf) { const l = reihe.filter((x) => x.lauf === a.lauf); if (!genug(l.filter(klang).length, l.length)) return }
+      // Am Ende einer Phrase gelten eigene Regeln, dort darf es leiser werden
+      else if (a.toene.some((t) => phrasenenden.has(t))) return
+      const nachbarn = reihe.slice(Math.max(0, k - 2), k + 3)
+        .filter((x) => x !== a && x.s.teil === a.s.teil && (!imLauf || x.lauf === a.lauf) && stufeBei(orte[x.i]!) === stufeBei(orte[a.i]!)).flatMap((x) => x.staerke ?? [])
+      if (nachbarn.length < (imLauf ? 2 : 3)) return
+      geprueft.add('gleichmaessig')
+      const d = a.staerke - mittel(nachbarn)
+      const grenze = imLauf ? W.gleichmaessig : W.einzelton
+      // Wechseln laute und leise Noten sich ab, ist das Absicht. Auffällig ist nur ein Ton, der sich von allen abhebt.
+      const abstand = d > 0 ? a.staerke - Math.max(...nachbarn) : Math.min(...nachbarn) - a.staerke
+      if (Math.abs(d) > grenze && (imLauf || abstand >= W.gleichmaessig)) auffaellig.push({ k, d, grenze })
+    })
+    // Neben einem sehr lauten Ton wirken die anderen leise, das ist kein zweiter Fehler
+    const gemeldet: typeof auffaellig = []
+    for (const x of auffaellig.sort((a, b) => Math.abs(b.d) - Math.abs(a.d))) {
+      if (gemeldet.some((y) => Math.abs(y.k - x.k) <= 2 && y.d * x.d < 0)) continue
+      gemeldet.push(x)
+      const a = reihe[x.k]!
+      const { von, bis } = teileVon(xml)[a.s.teil]!
+      melde('gleichmaessig', [a.s.takt, a.s.takt], [Math.max(von, plan.folge[0]!, a.s.takt - 1), Math.min(bis, Math.max(...plan.folge), a.s.takt + 1)], `${HAND[hand]} gleichmäßiger`, Math.abs(x.d) / x.grenze)
+      const laut = a.toene.filter((t) => stark(t) === a.staerke)
+      Object.assign(befunde.at(-1)!, { text: x.d > 0 ? 'Ton zu laut' : a.toene.length > 1 ? 'Akkord zu leise' : 'Ton zu leise', noten: (x.d > 0 ? laut : a.toene).map((t) => t.ids[0]!) })
+    }
   }
 
   // Phrasen, unter Bögen und am Ende der Abschnitte
@@ -447,11 +477,12 @@ const teilVon = (xml: Document, takt: number) => teileVon(xml).findIndex((t) => 
 function zusammengefasst(alle: Befund[]): Befund[] {
   const raus: Befund[] = []
   for (const b of [...alle].sort((x, y) => x.zeige[0] - y.zeige[0])) {
-    const da = raus.find((x) => x.merkmal === b.merkmal && x.tipp === b.tipp && (b.merkmal === 'balance' || b.merkmal === 'staccato' || b.merkmal === 'pedal' ? b.zeige[0] <= x.zeige[1] + 1 : b.zeige[0] === x.zeige[0]))
+    const da = raus.find((x) => x.merkmal === b.merkmal && x.tipp === b.tipp && x.text === b.text && (b.merkmal === 'balance' || b.merkmal === 'staccato' || b.merkmal === 'pedal' ? b.zeige[0] <= x.zeige[1] + 1 : b.zeige[0] === x.zeige[0]))
     if (!da) { raus.push({ ...b }); continue }
     da.zeige = [da.zeige[0], Math.max(da.zeige[1], b.zeige[1])]
     da.uebe = [da.uebe[0], Math.min(da.uebe[0] + W.hoechstensTakte - 1, Math.max(da.uebe[1], b.uebe[1]))]
     da.schwere = Math.max(da.schwere, b.schwere)
+    if (b.noten) da.noten = [...new Set([...da.noten ?? [], ...b.noten])]
   }
   return raus
 }

@@ -68,7 +68,7 @@ describe('Ausdruck hören', () => {
   it('lässt gutes Spiel in Ruhe und erfindet keine Vorgaben', () => {
     const a = hoere(lade('abendgang'), { staerke: gut })
     expect(a.befunde).toEqual([])
-    expect([...a.geprueft]).toEqual(['balance'])
+    expect([...a.geprueft]).toEqual(['balance', 'gleichmaessig'])
   })
   it('hört eine zu laute Begleitung, Takt für Takt', () => {
     const xml = lade('abendgang')
@@ -95,6 +95,26 @@ describe('Ausdruck hören', () => {
     expect(hoere(lauf(), { staerke: (t, i) => (i === 12 && t.hand === 'rechts' ? 92 : gut(t)) }).befunde).toMatchObject([{ merkmal: 'gleichmaessig', zeige: [1, 1], tipp: 'rechte Hand gleichmäßiger' }])
     expect(was(hoere(lauf(), { staerke: (t, i) => (i === 12 && t.hand === 'rechts' ? 36 : gut(t)) }))).toContain('gleichmaessig')
   })
+  it('hört einen einzelnen zu lauten oder zu leisen Ton auch bei langen Noten', () => {
+    const xml = lade('abendgang')
+    const plan = baueSpielplan(xml)
+    const i = plan.schritte.findIndex((s) => s.takt === 2 && s.toene.some((t) => t.hand === 'rechts')) + 1
+    const mit = (um: number, hand = 'rechts') => hoere(xml, { staerke: (t, k) => gut(t) + (k === i && t.hand === hand ? um : 0) }).befunde.filter((b) => b.merkmal === 'gleichmaessig')
+    const id = plan.schritte[i]!.toene.find((t) => t.hand === 'rechts')!.ids[0]
+    expect(mit(38)).toMatchObject([{ zeige: [2, 2], text: 'Ton zu laut', noten: [id] }])
+    expect(mit(-38)).toMatchObject([{ zeige: [2, 2], text: 'Ton zu leise', noten: [id] }])
+    // Ein bisschen betont ist erlaubt
+    expect([mit(22), mit(-22)]).toEqual([[], []])
+  })
+  it('nimmt regelmäßiges Betonen und natürliches Schwanken hin', () => {
+    const xml = lade('abendgang')
+    const plan = baueSpielplan(xml)
+    const gleich = (staerke: (t: SollTon, i: number) => number) => hoere(xml, { staerke }).befunde.filter((b) => b.merkmal === 'gleichmaessig')
+    expect(gleich((t, i) => gut(t) + (plan.schritte[i]!.zeit % 192 === 0 ? 18 : 0))).toEqual([])
+    const jeHand = (t: SollTon) => plan.schritte.flatMap((s) => s.toene.filter((x) => x.hand === t.hand)).findIndex((x) => x.ids[0] === t.ids[0])
+    expect(gleich((t) => gut(t) + (jeHand(t) % 2 ? 34 : 0))).toEqual([])
+    expect(gleich((t, i) => gut(t) + ((i * 7) % 19) - 9)).toEqual([])
+  })
   it('hört Lücken unter dem Bogen und einen lauten Schlusston', () => {
     const xml = lade('abendgang')
     bogen(xml, note(xml, 0, 1, 0), note(xml, 1, 1, 1))
@@ -103,7 +123,7 @@ describe('Ausdruck hören', () => {
     const schoen = (t: SollTon, i: number) => gut(t) + (i === ende && t.hand === 'rechts' ? -7 : 0)
     const a = hoere(xml, { staerke: schoen, laenge: () => 1 })
     expect(a.befunde).toEqual([])
-    expect([...a.geprueft].sort()).toEqual(['balance', 'legato', 'phrase'])
+    expect([...a.geprueft].sort()).toEqual(['balance', 'gleichmaessig', 'legato', 'phrase'])
     expect(hoere(xml, { staerke: schoen, laenge: () => 0.7 }).befunde).toMatchObject([{ merkmal: 'legato', zeige: [0, 1], tipp: 'rechte Hand ohne Lücken binden' }])
     expect(hoere(xml, { staerke: gut, laenge: () => 1 }).befunde).toMatchObject([{ merkmal: 'phrase', zeige: [1, 1], uebe: [0, 1], tipp: 'letzter Ton leiser' }])
   })
@@ -169,7 +189,7 @@ describe('Ausdruck hören', () => {
     for (const g of spiele(plan, { staerke: je(v.staerke), laenge: je(v.laenge), wackeln: 5 })) f.spiele(g)
     const a = bewerteAusdruck({ xml, plan, treffer: f.werteAus().treffer, melodie: 'rechts', abschnitte })
     expect(a.befunde).toEqual([])
-    expect(a.geprueft.size).toBe(5)
+    expect(a.geprueft.size).toBe(6)
     expect(Math.max(...v.staerke.values())).toBeLessThan(60)
   })
   it('zeichnet je Hand eine Linie mit einem Punkt pro Anschlag', () => {

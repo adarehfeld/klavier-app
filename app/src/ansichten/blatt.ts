@@ -149,7 +149,7 @@ export async function blatt(o: BlattWunsch): Promise<Blatt> {
     if (ausdruck) ausdruck.befunde = ausdruck.befunde.filter((b) => b.merkmal !== 'verzierung')
     const auffaellig = new Map([...ergebnis.fehler].map(([t, f]) => [t, auffaelligeNoten(f)] as const))
     for (const b of ergebnis.tempoBefunde ?? []) if (!auffaellig.has(b.takt)) auffaellig.set(b.takt, new Set())
-    for (const b of ausdruck?.befunde ?? []) for (let t = b.zeige[0]; t <= b.zeige[1]; t++) if (!auffaellig.has(t)) auffaellig.set(t, new Set())
+    for (const b of ausdruck?.befunde ?? []) for (let t = b.zeige[0]; t <= b.zeige[1]; t++) auffaellig.set(t, new Set([...auffaellig.get(t) ?? [], ...b.noten ?? []]))
     const k = o.nachher(ergebnis, folger, ausdruck)
     // Geht es gleich weiter, bleibt das Blatt, wie es ist
     if (!k) return

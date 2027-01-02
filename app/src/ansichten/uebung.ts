@@ -8,7 +8,7 @@ import { Folger } from '../kern/folgen'
 import type { Uebungsergebnis } from '../kern/lernen'
 import { begleitung, type Begleitton } from '../kern/mitspielen'
 import { nachKennung, takteVon } from '../kern/partitur'
-import { baueSpielplan, notenname, schlag, taktfolge, type Hand, type Spielplan } from '../kern/spielplan'
+import { baueSpielplan, notenname, pausenIn, schlag, taktfolge, type Hand, type Spielplan } from '../kern/spielplan'
 import { anmerkungen, ausErgebnis, ausWarten } from '../kern/urteil'
 import type { Melodie } from '../kern/tempo'
 import { Warten, type Nachklang } from '../kern/warten'
@@ -112,9 +112,22 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
     absagen = []
     laeuft = false
     clearTimeout(stille)
+    for (const x of kastenUhren.splice(0)) clearTimeout(x)
     if (pedalGetreten) { pedalGetreten = false; pedalVor(false) }
   }
   const stelle = (p: Spielplan, i: number) => zeigeStelle(zeilen, p.schritte[i]?.toene.map((t) => t.ids[0]!) ?? [])
+  const pausen = pausenIn(u.xml, plan, u.hand)
+  const kastenUhren: number[] = []
+  /** Zur nächsten Note. Liegen Pausen dazwischen, geht der Kasten im Takt über sie. Spiele ich früher weiter, springt er mit. */
+  const rueckeVor = (i: number) => {
+    for (const x of kastenUhren.splice(0)) clearTimeout(x)
+    const [davor, hier] = [plan.schritte[i - 1], plan.schritte[i]]
+    const dazwischen = davor && hier ? pausen.filter((p) => p.zeit > davor.zeit && p.zeit < hier.zeit) : []
+    if (!davor || !hier || !dazwischen.length) { stelle(plan, i); return }
+    const nach = (zeit: number, tun: () => void) => kastenUhren.push(window.setTimeout(tun, (zeit - davor.zeit) * ms))
+    for (const p of dazwischen) nach(p.zeit, () => zeigeStelle(zeilen, p.ids))
+    nach(hier.zeit, () => stelle(plan, i))
+  }
   const schluss = (e: Uebungsergebnis, nach = 0) => {
     halte()
     vorbei = true
@@ -154,6 +167,8 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
       uhren.clear()
       if (a.art !== 'zurueck') klinge(andere[i + 1]!, zeit)
     }
+    if (a.art === 'weiter') { rueckeVor(warten.stelle); return }
+    for (const x of kastenUhren.splice(0)) clearTimeout(x)
     if (a.art !== 'ende') { stelle(plan, warten.stelle); return }
     const rest = u.art === 'mitspielen' ? Math.max(0, ...andere[i + 1]!.map((b) => (b.nach + b.ton.dauer) * ms)) : 0
     laeuft = false
@@ -182,6 +197,7 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
     const zeigen = u.art === 'anhoeren' ? ganz : plan
     // Beim Einzählen ist noch nichts markiert
     zeigen.schritte.forEach((x, i) => spaeter(beginn + x.zeit * ms - 60, () => stelle(zeigen, i)))
+    for (const p of u.art === 'anhoeren' ? pausenIn(u.xml, ganz) : pausen) spaeter(beginn + p.zeit * ms - 60, () => zeigeStelle(zeilen, p.ids))
     if (u.art !== 'tempo') for (const s of ganz.schritte) klinge(s.toene.filter((t) => u.art === 'anhoeren' || t.hand !== u.hand).map((ton) => ({ ton, nach: s.zeit })), beginn)
     if (u.art === 'anhoeren') for (const p of klang.pedal) spaeter(beginn + p.zeit * ms - 20, () => { pedalGetreten = p.unten; pedalVor(p.unten, beginn + p.zeit * ms) })
     spaeter(beginn + ganz.laenge * ms + W.suchfenster, () => {
@@ -210,7 +226,7 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
     // Fehlt zu viel, lässt sich nichts sagen. Dann zählt es nicht als gut.
     const richtig = !offen.length && a.geprueft.has(u.merkmal!) && roh.richtigeToene >= roh.alleToene * WERTE_AUSDRUCK.genugGehoert
     const auffaellig = new Map<string, Set<string>>()
-    for (const b of offen) for (let t = b.zeige[0]; t <= b.zeige[1]; t++) auffaellig.set(taktIds[t]!, new Set())
+    for (const b of offen) for (let t = b.zeige[0]; t <= b.zeige[1]; t++) auffaellig.set(taktIds[t]!, new Set([...auffaellig.get(taktIds[t]!) ?? [], ...b.noten ?? []]))
     zeigeFehler(zeilen, auffaellig)
     zeigeLautstaerke(zeilen, lautstaerkelinie(plan, roh.treffer))
     beschrifte(zeilen, anmerkungen(new Map(), { ...a, befunde: offen }, taktIds))

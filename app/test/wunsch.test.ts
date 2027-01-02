@@ -6,7 +6,7 @@ import { alsMs, bewerteTempo, type Gespielt } from '../src/kern/bewerten'
 import { Folger } from '../src/kern/folgen'
 import { beginneStueck, fuerHeuteFertig, naechsterSchritt, plusTage, reif, verbuche, type Lernstand, type Uebungsergebnis } from '../src/kern/lernen'
 import { setzeUebung, stufeUeber } from '../src/kern/setzer'
-import { baueSpielplan } from '../src/kern/spielplan'
+import { baueSpielplan, pausenIn } from '../src/kern/spielplan'
 import { naechsteAufgabe, planeTag, type Lage } from '../src/kern/tagesplan'
 import { ausErgebnis } from '../src/kern/urteil'
 import { Warten } from '../src/kern/warten'
@@ -160,5 +160,16 @@ describe('Neben dem Metronom', () => {
   })
   it('ein einzelner Ton deutlich daneben bleibt ein Fehler, auch wenn ich insgesamt später bin', () => {
     for (const ms of [0, 120]) expect(mitVersatz(ms, { wackeln: 20, fehler: [{ art: 'spaet', schritt: 5, ms: 260 }] }).fehler.size).toBe(1)
+  })
+})
+
+describe('Kasten auf Pausen', () => {
+  const t = (n: number | undefined, dauer: number) => ({ toene: n === undefined ? [] : [stufeUeber(c, n, 0)], dauer })
+  const xml = setzeUebung([{ rechts: [t(0, 48), t(undefined, 48), t(2, 48), t(undefined, 48)], links: [t(-7, 96), t(undefined, 48), t(-7, 48)] }, { rechts: [t(0, 192)] }], 0)
+  it('kennt jede Pause, bei der kein Ton beginnt', () => {
+    expect(pausenIn(xml, baueSpielplan(xml)).map((p) => p.zeit)).toEqual([48])
+    expect(pausenIn(xml, baueSpielplan(xml, { hand: 'rechts' }), 'rechts').map((p) => p.zeit)).toEqual([48, 144])
+    expect(pausenIn(xml, baueSpielplan(xml, { hand: 'links' }), 'links').map((p) => p.zeit)).toEqual([96, 192])
+    expect(pausenIn(xml, baueSpielplan(xml)).every((p) => p.ids.every(Boolean))).toBe(true)
   })
 })

@@ -53,6 +53,7 @@ export function anmerkungen(fehler: Ergebnis['fehler'], ausdruck: Ausdruck | und
     else raus.push({ von: t, bis: t, text })
   }
   for (const b of tempo) raus.push({ von: b.takt, bis: b.takt, text: b.text })
-  for (const b of ausdruck?.befunde ?? []) raus.push({ von: b.zeige[0], bis: b.zeige[1], text: b.tipp })
-  return raus.map((x) => ({ takte: taktIds.slice(x.von, x.bis + 1), text: x.text }))
+  for (const b of ausdruck?.befunde ?? []) raus.push({ von: b.zeige[0], bis: b.zeige[1], text: b.text ?? b.tipp })
+  const einmal = raus.filter((x, i) => !raus.slice(0, i).some((y) => y.von === x.von && y.bis === x.bis && y.text === x.text))
+  return einmal.map((x) => ({ takte: taktIds.slice(x.von, x.bis + 1), text: x.text }))
 }

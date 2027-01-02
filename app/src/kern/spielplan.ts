@@ -202,6 +202,23 @@ export function baueSpielplan(xml: Document, wunsch: { von?: number; bis?: numbe
   return { schritte, folge, anfaenge, laenge: anfang, umstaende: takte.map((t) => u.get(t)!), rubato }
 }
 
+/** Gedruckte Pausen, bei denen gleichzeitig kein Ton beginnt. Dort steht beim Üben der Kasten, damit er keine Pause überspringt. */
+export function pausenIn(xml: Document, plan: Spielplan, hand?: Hand): { zeit: number; ids: string[] }[] {
+  const takte = takteVon(xml)
+  const belegt = new Set(plan.schritte.map((s) => s.zeit))
+  const raus = new Map<number, string[]>()
+  plan.folge.forEach((nr, p) => {
+    for (const s of zerlege(takte[nr]!).stimmen) for (const e of s.ereignisse) {
+      const n = e.noten[0]!
+      const zeit = plan.anfaenge[p]! + e.start
+      const id = n.getAttribute('id')
+      if (!istPause(n) || !id || belegt.has(zeit) || n.getAttribute('print-object') === 'no' || (hand && (system(n) === '2' ? 'links' : 'rechts') !== hand)) continue
+      raus.set(zeit, [...(raus.get(zeit) ?? []), id])
+    }
+  })
+  return [...raus].map(([zeit, ids]) => ({ zeit, ids })).sort((a, b) => a.zeit - b.zeit)
+}
+
 /** Länge eines Schlags in Teilen. Im 6/8 zählt man punktierte Viertel. */
 export function schlag(u: Umstaende): number {
   const einheit = (4 * VIERTEL) / u.schlagwert

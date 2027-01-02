@@ -95,6 +95,8 @@ export const WERTE_AUSDRUCK = {
   balance: 10,
   /** Kein Ton weiter neben dem Mittel seiner Nachbarn, ab so vielen gleichen kurzen Tönen hintereinander */
   gleichmaessig: 20,
+  /** Außerhalb von Läufen, also bei langen Noten und Akkorden, großzügiger */
+  einzelton: 30,
   laufAb: 4,
   /** So viel leiser als der Höhepunkt ist der letzte Ton der Phrase */
   phrase: 5,
