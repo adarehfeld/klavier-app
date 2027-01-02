@@ -13,8 +13,8 @@ export const WERTE_HOEREN = {
   toleranz: 200,
   /** Bei langen Noten ohne Metronom entsprechend mehr, als Anteil ihrer Dauer */
   toleranzAnteil: 0.2,
-  /** Liege ich mit dem Metronom gleichmäßig etwas davor oder dahinter, zählt das bis hierher nicht */
-  versatz: 80,
+  /** Liege ich mit dem Metronom gleichmäßig davor oder dahinter, zählt das bis hierher nicht */
+  versatz: 200,
   /** Töne, die weiter danebenliegen, gehören nicht mehr zu dieser Note */
   suchfenster: 450,
   /** Beim Durchspielen: Pause, ab der es Stocken ist, als Vielfaches der notierten Dauer und mindestens in ms */
@@ -27,7 +27,7 @@ export const WERTE_HOEREN = {
   /** Zeit zum Hinlegen der Hände vor dem Vorzähler */
   haendeHinlegen: 3000,
   /** Beim Durchspielen brauche ich länger, um mich zu orientieren */
-  orientieren: 7000,
+  orientieren: 4000,
   /** So weit darf das Tempo unterwegs vom Anfang abweichen, und der Anfang vom Vorzähler */
   tempoHalten: 0.12,
 }

@@ -151,3 +151,14 @@ describe('Das nächste Stück wartet nicht', () => {
     expect(spieleGanz(gelernt(), { ...gut, schwankt: true }).teile['']!.perfekt).toEqual([])
   })
 })
+
+describe('Neben dem Metronom', () => {
+  const plan = baueSpielplan(lade('abendgang'))
+  const mitVersatz = (ms: number, mehr: Parameters<typeof spiele>[1] = {}) => bewerteTempo(plan, spiele(plan, { tempo: 80, wackeln: 60, beginn: 1000 + ms, ...mehr }), 1000, alsMs(plan, 80))
+  it('gleichmäßig davor oder dahinter ist kein Fehler', () => {
+    for (const ms of [-220, -150, 0, 150, 220]) for (const start of [1, 2, 3]) expect(mitVersatz(ms, { start }).fehler.size, `${ms}`).toBe(0)
+  })
+  it('ein einzelner Ton deutlich daneben bleibt ein Fehler, auch wenn ich insgesamt später bin', () => {
+    for (const ms of [0, 120]) expect(mitVersatz(ms, { wackeln: 20, fehler: [{ art: 'spaet', schritt: 5, ms: 260 }] }).fehler.size).toBe(1)
+  })
+})
