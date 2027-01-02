@@ -29,9 +29,9 @@ export function anlass(a: StueckAufgabe, l: Lernstand, heute: string): string {
     case 'schritt': {
       const x = l.abschnitte.find((y) => y.takte[0] === z.abschnitt)
       if (x?.schritt === 'I') return `Wiederholung: ${vorWann(x.tag ?? heute, heute)} gelernt`
-      if (a.art === 'anhoeren') return 'Neuer Abschnitt: anhören'
+      if (a.art === 'anhoeren' && !x?.festigen) return 'Neuer Abschnitt: anhören'
       if (a.art === 'mitspielen') return a.hand === 'links' ? 'Du spielst links, die App rechts' : 'Du spielst rechts, die App links'
-      return ''
+      return x?.festigen ? 'Festigen: das saß bei der letzten Abfrage nicht' : ''
     }
   }
 }

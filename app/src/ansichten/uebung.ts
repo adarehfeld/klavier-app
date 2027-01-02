@@ -112,22 +112,11 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
     absagen = []
     laeuft = false
     clearTimeout(stille)
-    for (const x of kastenUhren.splice(0)) clearTimeout(x)
     if (pedalGetreten) { pedalGetreten = false; pedalVor(false) }
   }
   const stelle = (p: Spielplan, i: number) => zeigeStelle(zeilen, p.schritte[i]?.toene.map((t) => t.ids[0]!) ?? [])
+  /** Nur im Takt: Ohne Metronom geht der Kasten gleich zur nächsten Note */
   const pausen = pausenIn(u.xml, plan, u.hand)
-  const kastenUhren: number[] = []
-  /** Zur nächsten Note. Liegen Pausen dazwischen, geht der Kasten im Takt über sie. Spiele ich früher weiter, springt er mit. */
-  const rueckeVor = (i: number) => {
-    for (const x of kastenUhren.splice(0)) clearTimeout(x)
-    const [davor, hier] = [plan.schritte[i - 1], plan.schritte[i]]
-    const dazwischen = davor && hier ? pausen.filter((p) => p.zeit > davor.zeit && p.zeit < hier.zeit) : []
-    if (!davor || !hier || !dazwischen.length) { stelle(plan, i); return }
-    const nach = (zeit: number, tun: () => void) => kastenUhren.push(window.setTimeout(tun, (zeit - davor.zeit) * ms))
-    for (const p of dazwischen) nach(p.zeit, () => zeigeStelle(zeilen, p.ids))
-    nach(hier.zeit, () => stelle(plan, i))
-  }
   const schluss = (e: Uebungsergebnis, nach = 0) => {
     halte()
     vorbei = true
@@ -167,8 +156,6 @@ export async function kurzeUebung(flaeche: HTMLElement, hilfe: HTMLElement, u: K
       uhren.clear()
       if (a.art !== 'zurueck') klinge(andere[i + 1]!, zeit)
     }
-    if (a.art === 'weiter') { rueckeVor(warten.stelle); return }
-    for (const x of kastenUhren.splice(0)) clearTimeout(x)
     if (a.art !== 'ende') { stelle(plan, warten.stelle); return }
     const rest = u.art === 'mitspielen' ? Math.max(0, ...andere[i + 1]!.map((b) => (b.nach + b.ton.dauer) * ms)) : 0
     laeuft = false

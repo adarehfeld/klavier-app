@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { loesche, verzierung, verzierungWeg } from '../src/kern/bearbeiten'
 import { alsMs, bewerteTempo, type Gespielt } from '../src/kern/bewerten'
 import { Folger } from '../src/kern/folgen'
-import { beginneStueck, fuerHeuteFertig, naechsterSchritt, plusTage, reif, verbuche, type Lernstand, type Uebungsergebnis } from '../src/kern/lernen'
+import { beginneStueck, fuerHeuteFertig, naechsterSchritt, neuerTag, plusTage, reif, verbuche, type Lernstand, type Uebungsergebnis } from '../src/kern/lernen'
 import { setzeUebung, stufeUeber } from '../src/kern/setzer'
 import { baueSpielplan, pausenIn } from '../src/kern/spielplan'
 import { naechsteAufgabe, planeTag, type Lage } from '../src/kern/tagesplan'
@@ -126,9 +126,9 @@ describe('Das nächste Stück wartet nicht', () => {
   const spieleGanz = (l: Lernstand, e: Uebungsergebnis, tag = H) => verbuche(l, naechsterSchritt(l, 'a', tag)!, e, tag)
   it('ist nach einem perfekten Durchgang für heute fertig, sonst nach drei', () => {
     let l = gelernt()
-    expect([reif(l), fuerHeuteFertig(l, H)]).toEqual([false, false])
+    expect([reif(l), fuerHeuteFertig(l, H)]).toEqual([true, false])
     expect([reif(spieleGanz(l, gut)), fuerHeuteFertig(spieleGanz(l, gut), H)]).toEqual([true, true])
-    for (let i = 0; i < 3; i++) { expect(reif(l)).toBe(false); l = spieleGanz(l, schlecht) }
+    for (let i = 0; i < 3; i++) { expect(fuerHeuteFertig(l, H)).toBe(false); l = spieleGanz(l, schlecht) }
     expect([reif(l), fuerHeuteFertig(l, H)]).toEqual([true, true])
     // Am nächsten Tag wird es geprüft, das nächste Stück läuft trotzdem weiter
     expect([reif(l), fuerHeuteFertig(l, plusTage(H, 1))]).toEqual([true, false])
@@ -146,6 +146,49 @@ describe('Das nächste Stück wartet nicht', () => {
     expect(dran()).toEqual(['alt', 'ausdruck'])
     for (let i = 0; i < 2; i++) l.reifend![0]!.lern = spieleGanz(l.reifend![0]!.lern, { ...schlecht, ausdruck: [] }, morgen)
     expect(dran()).toEqual(['neu', 'schritt'])
+  })
+  const werk = () => beginneStueck(['1', '2', '3'].map((teil) => ({ teil, takte: ['a', 'b', 'c', 'd'].map((x) => x + teil) })))
+  const abfrage = { ...gut, gespielteTakte: undefined }
+  it('gibt das nächste frei, sobald alle Abschnitte gelernt sind, auch im Werk mit mehreren Stücken', () => {
+    const l = werk()
+    l.abschnitte.forEach((a, i) => { a.schritt = i < 2 ? 'I' : 'H'; a.tag = i < 2 ? H : undefined })
+    expect(reif(l)).toBe(false)
+    expect(reif(verbuche(l, naechsterSchritt(l, 'a', H)!, abfrage, H))).toBe(true)
+  })
+  it('ein Patzer bei der Abfrage übt nur die Stelle und macht nichts wieder neu', () => {
+    const morgen = plusTage(H, 1)
+    let l = werk()
+    l.abschnitte.forEach((a) => { a.schritt = 'I'; a.tag = H })
+    const patzer: Uebungsergebnis = { richtig: false, fehler: [{ takt: 'c1', schwere: 2, ausrutscher: false }] }
+    l = verbuche(l, naechsterSchritt(l, 'a', morgen)!, patzer, morgen)
+    expect(l.abschnitte[0]).toMatchObject({ schritt: 'I', festigen: true })
+    expect(naechsterSchritt(l, 'a', morgen)).toMatchObject({ zweck: { was: 'stelle', takt: 'c1' } })
+    expect(reif(l)).toBe(true)
+    // Klappt es dreimal nicht, kommt es morgen wieder, und es geht mit dem nächsten Abschnitt weiter
+    for (let i = 0; i < 20 && l.abschnitte[0]!.tag !== morgen; i++) { const a = naechsterSchritt(l, 'a', morgen)!; l = verbuche(l, a, a.zweck.was === 'stelle' ? abfrage : patzer, morgen) }
+    expect(naechsterSchritt(l, 'a', morgen)!.takte[0]).toBe('a2')
+    // Sitzt fast nichts mehr, geht es von vorn los, gilt aber weiter als Festigen
+    const alles: Uebungsergebnis = { richtig: false, fehler: ['a2', 'b2', 'c2'].map((takt) => ({ takt, schwere: 2, ausrutscher: false })) }
+    l = verbuche(l, naechsterSchritt(l, 'a', morgen)!, alles, morgen)
+    expect([l.abschnitte[1]!.schritt, reif(l)]).toEqual(['B', true])
+  })
+  it('holt zurück, was ein Patzer früher auf neu gesetzt hat', () => {
+    const l = werk()
+    l.abschnitte.forEach((a, i) => { a.schritt = i ? 'verbinden' : 'F' })
+    l.stelle = { takt: 'b1' }
+    expect(reif(l)).toBe(false)
+    const n = neuerTag(l, H)
+    expect([n.abschnitte[0]!.schritt, n.stelle, reif(n)]).toEqual(['I', undefined, true])
+    expect(neuerTag(n, H)).toBe(n)
+    // Der letzte Abschnitt allein: erkennbar daran, dass er schon einmal geschafft war
+    const m = werk()
+    m.abschnitte.forEach((a, i) => Object.assign(a, i < 2 ? { schritt: 'I' } : { schritt: 'B', gebraucht: {}, patzer: false }))
+    expect(reif(neuerTag(m, H))).toBe(true)
+    // Wer noch mitten im Lernen ist, bleibt dort
+    const k = werk()
+    k.abschnitte[0]!.schritt = 'I'
+    k.abschnitte[1]!.schritt = 'G'
+    expect(neuerTag(k, H)).toBe(k)
   })
   it('Tempo schwankt: Der Tag gilt nicht als perfekt', () => {
     expect(spieleGanz(gelernt(), { ...gut, schwankt: true }).teile['']!.perfekt).toEqual([])

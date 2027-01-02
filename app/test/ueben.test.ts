@@ -156,7 +156,10 @@ describe('Lernschritte', () => {
     expect(schrittVon(l, 1)).toBe('fertig')
     expect(naechsterSchritt(l, 's', morgen)).toMatchObject({ art: 'anhoeren', takte: ['t9', 't12'] })
     let m = weiter(neu(3), mal(10))
+    // Ein Patzer übt nur die Stelle, erst wenn mehr als die Hälfte falsch ist, geht es von vorn los
     m = weiter(m, [schlecht()], morgen)
+    expect(schrittVon(m)).toBe('I')
+    m = weiter(m, [gut, gut, { richtig: false, fehler: ['t1', 't2', 't3'].map((takt) => ({ takt, schwere: 1, ausrutscher: true })) }], morgen)
     expect(schrittVon(m)).toBe('B')
   })
   it('lernt gleiche Abschnitte nur einmal', () => {

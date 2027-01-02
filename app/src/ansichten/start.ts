@@ -20,7 +20,7 @@ async function beschrifte(l: Lage, tag: Tag, p: Planteil): Promise<string> {
     case 'lesen': return 'Noten lesen'
     case 'aufwaermen': return 'Aufwärmen'
     case 'repertoire': return `Repertoire: ${tag.repertoire.flatMap((id) => stueck(id)?.titel ?? []).slice(0, 2).join(', ')}`
-    case 'testen': return `Prüfen: ${(l.reifend ?? []).flatMap((s) => stueck(s.id)?.titel ?? []).slice(0, 2).join(', ')}`
+    case 'testen': return `Festigen: ${(l.reifend ?? []).flatMap((s) => stueck(s.id)?.titel ?? []).slice(0, 2).join(', ')}`
     case 'amStueck': return 'Alles am Stück'
     case 'neues': {
       const { id, lern } = l.aktuell!
@@ -29,7 +29,7 @@ async function beschrifte(l: Lage, tag: Tag, p: Planteil): Promise<string> {
       const a = aktuellerAbschnitt(lern)
       const takte = a ? [a.takte[0]!, a.takte.at(-1)!] : naechsterSchritt(lern, id, l.heute)?.takte
       if (!a || !takte) return 'Ganzes Stück'
-      return `Neu: ${wo(xml, ids.indexOf(takte[0]!), ids.indexOf(takte[1]!))}`
+      return `${a.festigen ? 'Festigen' : 'Neu'}: ${wo(xml, ids.indexOf(takte[0]!), ids.indexOf(takte[1]!))}`
     }
   }
 }

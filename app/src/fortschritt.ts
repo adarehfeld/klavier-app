@@ -2,7 +2,7 @@
 
 import { spielstellen, teileEin, type Stelle } from './kern/einteilen'
 import type { Leseschwaechen } from './kern/lesen'
-import { beginneStueck, genugGespielt, neuerTag, passeAn, reif, verbucheDurchspielen, verbucheRepertoire, type Lernstand, type Uebungsergebnis } from './kern/lernen'
+import { beginneStueck, genugGespielt, neuerTag, passeAn, reif, verbucheDurchspielen, verbucheRepertoire, wartetAufPruefung, type Lernstand, type Uebungsergebnis } from './kern/lernen'
 import { liesXml } from './kern/partitur'
 import { vorgaenger } from './kern/spielplan'
 import { planeTag, type Lage, type StueckLage, type Tag } from './kern/tagesplan'
@@ -79,7 +79,9 @@ export async function ladeTag(l: Lage): Promise<Tag> {
   const alt = await lies<Tag>('tag')
   if (alt?.datum !== l.heute) return planeTag(l)
   // Heute kam das erste Stück dazu oder das aktuelle wurde gelöscht: neu verteilen, die geübte Zeit bleibt
-  const passt = !!l.aktuell === alt.plan.some((p) => p.teil === 'neues')
+  // Oder es gibt etwas zu prüfen, das im Plan noch fehlt
+  const pruefen = !alt.voll && !alt.plan.some((p) => p.teil === 'testen') && !!l.reifend?.some((s) => wartetAufPruefung(s.lern, l.heute))
+  const passt = !!l.aktuell === alt.plan.some((p) => p.teil === 'neues') && !pruefen
   return passt ? alt : { ...planeTag(l), geuebt: alt.geuebt, voll: alt.voll, gespielt: alt.gespielt }
 }
 export const ladeAllgemein = async (): Promise<Allgemein> => ({ warmNr: 0, lesen: {}, leseNr: 0, ...await lies<Partial<Allgemein>>('allgemein') })

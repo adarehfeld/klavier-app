@@ -21,6 +21,8 @@ export interface Abschnitt {
   patzer?: boolean
   /** Wie viele Durchgänge die geschafften Schritte gebraucht haben, für die Anzeige */
   gebraucht?: Partial<Record<Lernschritt, number>>
+  /** War schon gelernt und klappte bei einer Abfrage nicht: Das ist Festigen, kein neuer Abschnitt */
+  festigen?: boolean
   /** Tag, an dem H bestanden war oder das Verbinden vertagt wurde */
   tag?: string
 }
@@ -228,7 +230,17 @@ export function ausdrucksAufgabe(l: Lernstand, stueck: string): StueckAufgabe | 
   return s && { art: s.vorgespielt ? 'ausdruck' : 'anhoeren', stueck, takte: s.uebe, anteil: 1, zweck: { was: 'ausdrucksstelle', merkmal: s.merkmal } }
 }
 /** Ist das Stück erarbeitet, sodass daneben schon das nächste beginnen kann? */
-export const reif = (l: Lernstand): boolean => l.phase === 'ausdruck' || !!l.reif || (!aktuellerAbschnitt(l) && Object.values(l.teile).every((t) => t.perfekt.length > 0))
+export const reif = (l: Lernstand): boolean => l.phase === 'ausdruck' || !!l.reif || l.abschnitte.every((a) => a.gleichWie || hatGelernt(a) || a.festigen)
+/** Gibt es etwas, das seit einem früheren Tag auf eine Prüfung wartet? */
+export const wartetAufPruefung = (l: Lernstand, heute: string): boolean => l.abschnitte.some((a) => (a.schritt === 'I' || a.schritt === 'verbinden') && (!a.tag || a.tag < heute))
+/** Früher warf ein Patzer bei der Abfrage den ganzen Abschnitt zurück. Gelernt wird der Reihe nach: Ist ein späterer gelernt, war es dieser auch schon. */
+function holeZurueck(l: Lernstand): Lernstand {
+  const letzter = l.abschnitte.findLastIndex((a) => !a.gleichWie && hatGelernt(a))
+  const zurueckgeworfen = (a: Abschnitt, i: number) => !a.gleichWie && !a.festigen && !hatGelernt(a) && a.schritt !== 'A' && (i < letzter || (l.tageGanz.length > 0) || (a.schritt === 'B' && !a.patzer && !!a.gebraucht && !Object.keys(a.gebraucht).length))
+  if (!l.abschnitte.some(zurueckgeworfen)) return l
+  const stelle = l.stelle && !l.abschnitte.some((a, i) => zurueckgeworfen(a, i) && a.takte.includes(l.stelle!.takt)) ? l.stelle : undefined
+  return { ...l, stelle, abschnitte: l.abschnitte.map((a, i) => (zurueckgeworfen(a, i) ? { ...a, schritt: 'I', serie: 0, versuche: 0, stufe: 0, nachE: false, patzer: false, festigen: true, tag: undefined } : a)) }
+}
 /** Für heute ist hier alles getan: Jedes Stück war einmal perfekt, oder das Ganze war oft genug dran */
 export function fuerHeuteFertig(l: Lernstand, heute: string): boolean {
   const a = naechsterSchritt(l, '', heute)
@@ -343,9 +355,13 @@ export function verbuche(alt: Lernstand, aufgabe: StueckAufgabe, e: Uebungsergeb
     }
     case 'I': {
       const v = vorigerAbschnitt(l, a)
-      if (!e.richtig) { geheZu(a, 'B'); a.nachE = false; a.gebraucht = {} }
-      else geheZu(a, v && gelernt(l, v) ? 'verbinden' : 'fertig')
-      delete a.tag
+      if (e.richtig) { geheZu(a, v && gelernt(l, v) ? 'verbinden' : 'fertig'); delete a.tag; break }
+      a.versuche++
+      a.festigen = true
+      // Nur wenn fast nichts mehr sitzt, beginnt der Abschnitt von vorn. Sonst reicht die Fehlerstelle, und nach ein paar Versuchen morgen noch einmal.
+      if (e.fehler.length * 2 > a.takte.length && a.takte.length > 1) { geheZu(a, 'B'); a.nachE = false; a.gebraucht = {}; delete a.tag }
+      else if (a.versuche >= W.versucheTempo) { geheZu(a, 'I'); a.tag = heute }
+      else if (gezielt(a, e)) l.stelle = { takt: schlimmster, anteil: W.tempo.I }
       break
     }
     case 'verbinden':
@@ -441,7 +457,8 @@ function schliesseAb(l: Lernstand, heute: string): Lernstand {
 }
 
 /** Beginnt ein neuer Übetag, kann eine Phase zu Ende sein, auch wenn etwas nicht klappt. */
-export function neuerTag(l: Lernstand, heute: string): Lernstand {
+export function neuerTag(alt: Lernstand, heute: string): Lernstand {
+  const l = alt.phase === 'toene' ? holeZurueck(alt) : alt
   const vorbei = (tage: string[]) => tage.filter((t) => t < heute).length
   if (l.phase === 'toene' && vorbei(l.tageGanz) >= W.hoechstensTageGanz) return { ...l, phase: 'ausdruck' }
   if (l.phase === 'ausdruck' && vorbei(l.tageAusdruck) >= W.hoechstensTageAusdruck) return schliesseAb(l, heute)
